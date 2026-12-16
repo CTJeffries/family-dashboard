@@ -150,20 +150,25 @@
           }
 
           async function loadWeather() {
-            var weatherPlaceholder = document.getElementById('weather-placeholder');
+            const weatherPlaceholder = document.getElementById('weather-placeholder');
 
             try {
-              const {lat, lon} = window.config; var response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_min,temperature_2m_max&forecast_days=6&timezone=auto`);
+              const config = window.electronAPI && window.electronAPI.config;
+              const lat = config && config.lat;
+              const lon = config && config.lon;
+              if (!lat || !lon) {
+                throw new Error('Missing LATITUDE or LONGITUDE in .env');
+              }
+              const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_min,temperature_2m_max&forecast_days=6&timezone=auto`);
 
               if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-              var data = await response.json();
+              const data = await response.json();
 
               // Render today's weather
-              var current = data.current;
-              var wmoCode = current.weather_code;
-              var icon = getWeatherIcon(wmoCode);
-              var tempF = celsiusToFahrenheit(current.temperature_2m);
+              const current = data.current;
+              const icon = getWeatherIcon(current.weather_code);
+              const tempF = celsiusToFahrenheit(current.temperature_2m);
 
               weatherPlaceholder.innerHTML = `
                 <div class="today-weather">
@@ -172,64 +177,60 @@
                 </div>`;
 
               // Render 5-day forecast
-              var daily = data.daily;
-              var today = new Date().toDateString();
-              var dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-              var todayIdx = new Date(today).getDay();
+              const daily = data.daily;
+              const today = new Date().toDateString();
+              const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+              const todayIdx = new Date(today).getDay();
 
-              var forecastDays = [];
-              for (var i = 1; i <= 5; i++) {
-                var targetDate = new Date(today);
+              const forecastDays = [];
+              for (let i = 1; i <= 5; i++) {
+                const targetDate = new Date(today);
                 targetDate.setDate(targetDate.getDate() + i);
 
                 // Local date (toISOString would be UTC and can be off by a day)
-                var dateStr = targetDate.getFullYear() + '-' +
+                const dateStr = targetDate.getFullYear() + '-' +
                   String(targetDate.getMonth() + 1).padStart(2, '0') + '-' +
                   String(targetDate.getDate()).padStart(2, '0');
-                var forecastPeriodIndex = daily.time.findIndex(function(t) { return t.startsWith(dateStr); });
+                const forecastPeriodIndex = daily.time.findIndex(t => t.startsWith(dateStr));
+                const idx = (forecastPeriodIndex >= 0 && forecastPeriodIndex < daily.weather_code.length)
+                  ? forecastPeriodIndex
+                  : 0;
 
-                if (forecastPeriodIndex >= 0 && forecastPeriodIndex < daily.weather_code.length) {
-                  forecastDays.push({
-                    name: dayNames[(todayIdx + i) % 7],
-                    icon: getWeatherIcon(daily.weather_code[forecastPeriodIndex]),
-                    high: celsiusToFahrenheit(daily.temperature_2m_max[forecastPeriodIndex]),
-                    low: celsiusToFahrenheit(daily.temperature_2m_min[forecastPeriodIndex])
-                  });
-                } else {
-                  forecastDays.push({
-                    name: dayNames[(todayIdx + i) % 7],
-                    icon: getWeatherIcon(daily.weather_code[0]),
-                    high: celsiusToFahrenheit(daily.temperature_2m_max[0]),
-                    low: celsiusToFahrenheit(daily.temperature_2m_min[0])
-                  });
-                }
+                forecastDays.push({
+                  name: dayNames[(todayIdx + i) % 7],
+                  icon: getWeatherIcon(daily.weather_code[idx]),
+                  high: celsiusToFahrenheit(daily.temperature_2m_max[idx]),
+                  low: celsiusToFahrenheit(daily.temperature_2m_min[idx])
+                });
               }
 
-              var forecastContainer = document.getElementById('forecast-container-wrapper');
-              forecastContainer.innerHTML = forecastDays.map(function(day) {
-                return `
+              const forecastContainer = document.getElementById('forecast-container-wrapper');
+              forecastContainer.innerHTML = forecastDays.map(day => `
                   <div class="forecast-day">
                     <div class="day-name">${day.name}</div>
                     <div class="forecast-icon">${day.icon}</div>
                     <div class="day-temp">${day.high}° / <span class="low">${day.low}°</span></div>
-                  </div>`;
-              }).join('');
+                  </div>`).join('');
 
             } catch (error) {
               console.error('Weather load error:', error);
-              weatherPlaceholder.innerHTML = `<div class="error">⚠️ Unable to load weather. Please check your internet connection.</div>`;
+              const message = error.message && error.message.startsWith('Missing ')
+                ? error.message
+                : 'Unable to load weather. Please check your internet connection.';
+              weatherPlaceholder.innerHTML = `<div class="error">⚠️ ${message}</div>`;
             }
           }
 
           // Update clock every second
           function updateClock() {
-            var now = new Date();
+            const now = new Date();
             document.getElementById('clock').textContent = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
             document.getElementById('full-date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', year: 'numeric' });
           }
 
-          // Load weather when page is ready
+          // Load weather when page is ready, and refresh every 15 minutes
           loadWeather();
+          setInterval(loadWeather, 15 * 60 * 1000);
 
           // Update clock immediately and then every second
           updateClock();
