@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Family Dashboard</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com/ blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src *;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com/ blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com; connect-src *;">
 
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -16,10 +16,7 @@
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background-image: url('yellow-green-leafaed-trees-4k-ye-2160x3840.jpg');
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
+      background-color: #111;
       color: #fff;
       text-shadow: 0 calc(var(--u) * 0.1) calc(var(--u) * 0.6) rgba(0, 0, 0, 0.6);
       height: 100vh;
@@ -27,7 +24,30 @@
       overflow: hidden;
     }
 
+    .bg-slideshow {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .bg-slide {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      opacity: 0;
+      transition: opacity 1.5s ease-in-out;
+    }
+
+    .bg-slide.is-active {
+      opacity: 1;
+    }
+
     .app-container {
+      position: relative;
+      z-index: 1;
       height: 100vh;
       width: 100vw;
       padding: var(--gap);
@@ -264,6 +284,10 @@
   </style>
 </head>
 <body>
+  <div class="bg-slideshow" aria-hidden="true">
+    <div id="bg-slide-a" class="bg-slide is-active" style="background-image: url('placeholder-background.jpg');"></div>
+    <div id="bg-slide-b" class="bg-slide"></div>
+  </div>
   <div class="app-container">
     <!-- Header section (top 16% + today's weather) -->
     <div class="header-section">
@@ -502,17 +526,85 @@
             document.getElementById('full-date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', year: 'numeric' });
           }
 
-          // Load weather and calendar when page is ready, when network returns, and every 15 minutes
+          const FALLBACK_BG = 'placeholder-background.jpg';
+          let slideshowPhotos = [];
+          let slideshowIndex = 0;
+          let activeSlideSlot = 'a';
+          let slideshowTimer = null;
+
+          function preloadImage(url) {
+            return new Promise((resolve, reject) => {
+              const img = new Image();
+              img.referrerPolicy = 'no-referrer';
+              img.onload = () => resolve(url);
+              img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+              img.src = url;
+            });
+          }
+
+          async function showSlide(url) {
+            try {
+              await preloadImage(url);
+              const nextSlot = activeSlideSlot === 'a' ? 'b' : 'a';
+              const nextEl = document.getElementById(`bg-slide-${nextSlot}`);
+              const prevEl = document.getElementById(`bg-slide-${activeSlideSlot}`);
+              nextEl.style.backgroundImage = `url('${url.replace(/'/g, "\\'")}')`;
+              nextEl.classList.add('is-active');
+              prevEl.classList.remove('is-active');
+              activeSlideSlot = nextSlot;
+            } catch (err) {
+              console.warn(err.message);
+            }
+          }
+
+          async function advanceSlideshow() {
+            if (slideshowPhotos.length === 0) return;
+            const url = slideshowPhotos[slideshowIndex % slideshowPhotos.length];
+            slideshowIndex = (slideshowIndex + 1) % slideshowPhotos.length;
+            await showSlide(url);
+          }
+
+          async function loadPhotosSlideshow() {
+            try {
+              if (!window.electronAPI || !window.electronAPI.getPhotosAlbum) return;
+              const result = await window.electronAPI.getPhotosAlbum();
+              if (!result || !result.configured || !Array.isArray(result.photos) || result.photos.length === 0) {
+                if (slideshowPhotos.length === 0) {
+                  await showSlide(FALLBACK_BG);
+                }
+                return;
+              }
+
+              slideshowPhotos = result.photos;
+              console.log(`Loaded Google Photos album: ${slideshowPhotos.length} photos`);
+              if (slideshowIndex >= slideshowPhotos.length) {
+                slideshowIndex = 0;
+              }
+
+              if (!slideshowTimer) {
+                await advanceSlideshow();
+                const intervalSeconds = (window.electronAPI.config && window.electronAPI.config.photoIntervalSeconds) || 30;
+                slideshowTimer = setInterval(advanceSlideshow, Math.max(5, intervalSeconds) * 1000);
+              }
+            } catch (error) {
+              console.error('Google Photos load error:', error);
+            }
+          }
+
+          // Load weather, calendar, and background slideshow when ready
           loadWeather();
           loadCalendar();
+          loadPhotosSlideshow();
           window.addEventListener('online', () => {
             loadWeather();
             loadCalendar();
+            loadPhotosSlideshow();
           });
           setInterval(() => {
             loadWeather();
             loadCalendar();
           }, 15 * 60 * 1000);
+          setInterval(loadPhotosSlideshow, 60 * 60 * 1000);
 
           // Update clock immediately and then every second
           updateClock();

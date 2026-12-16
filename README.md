@@ -7,6 +7,7 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 - **Live Clock & Date**: 24-hour clock and formatted date updated every second.
 - **Current Weather & 5-Day Forecast**: Powered by the [Open-Meteo](https://open-meteo.com/) API, refreshed every 15 minutes.
 - **Responsive Portrait Layout**: Uses viewport-width (`1vw`) scaling so the UI scales cleanly from the 540×960 development window to a 4K portrait display.
+- **Google Photos Background Slideshow**: Cycles through photos from a shared Google Photos album link in `.env` (cropped to fit the window with a smooth crossfade, falling back to the local forest image).
 - **Calendar**: Two-week view (Monday–Sunday, this week and next) powered by local `.ics` files in `calendars/` and/or private iCal feed URLs in `.env`, refreshed every 15 minutes.
 
 ## Setup
@@ -26,6 +27,9 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
    # Optional: Google Calendar "Secret address in iCal format" URLs
    CALENDAR_1=Personal|https://calendar.google.com/calendar/ical/.../basic.ics
    CALENDAR_2=Work|https://calendar.google.com/calendar/ical/.../basic.ics
+   # Optional: Google Photos shared album link & slideshow interval (seconds)
+   GOOGLE_PHOTOS_ALBUM_URL=https://photos.app.goo.gl/...
+   PHOTO_INTERVAL_SECONDS=30
    ```
 
 3. Optional: Drop any `.ics` files into the `calendars/` directory (gitignored). Both local `.ics` files and `.env` iCal URLs are merged automatically with distinct colors.

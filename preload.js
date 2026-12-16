@@ -6,7 +6,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   version: process.versions.electron,
   config: {
     lat: process.env.LATITUDE,
-    lon: process.env.LONGITUDE
+    lon: process.env.LONGITUDE,
+    photoIntervalSeconds: Number(process.env.PHOTO_INTERVAL_SECONDS) || 30
   },
-  getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events')
+  getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events'),
+  getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album')
 });

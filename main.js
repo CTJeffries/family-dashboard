@@ -19,6 +19,7 @@ if (fs.existsSync(envPath)) {
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { loadCalendarEvents } = require('./calendar');
+const { fetchGooglePhotosAlbum } = require('./photos');
 
 const isDevFlag = process.argv.includes('--dev') || process.env.DEV === 'true';
 const isKiosk = !isDevFlag && (app.isPackaged || process.argv.includes('--kiosk') || process.env.KIOSK === 'true');
@@ -71,6 +72,9 @@ function createWindow() {
 app.whenReady().then(() => {
   ipcMain.handle('calendar:get-events', () => {
     return loadCalendarEvents(path.join(__dirname, 'calendars'));
+  });
+  ipcMain.handle('photos:get-album', () => {
+    return fetchGooglePhotosAlbum(process.env.GOOGLE_PHOTOS_ALBUM_URL);
   });
   createWindow();
 });
