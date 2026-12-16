@@ -3,5 +3,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
-  version: process.versions.electron
+  version: process.versions.electron,
+  config: {
+    lat: process.env.LATITUDE,
+    lon: process.env.LONGITUDE
+  }
 });
