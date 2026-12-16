@@ -98,20 +98,33 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
             if (m) seen.add(m[0]);
           }
         };
+        const getScroller = () => {
+          const candidates = [...document.querySelectorAll('*')].filter(el => {
+            if (el.scrollHeight <= el.clientHeight + 100) return false;
+            const oy = getComputedStyle(el).overflowY;
+            return oy === 'auto' || oy === 'scroll' || oy === 'overlay';
+          });
+          candidates.sort((a, b) => b.scrollHeight - a.scrollHeight);
+          return candidates[0] || document.scrollingElement || document.documentElement;
+        };
 
         collect();
-        let staleRounds = 0;
-        const deadline = Date.now() + 20000;
+        let atBottomRounds = 0;
+        const deadline = Date.now() + 60000;
 
-        while (Date.now() < deadline && staleRounds < 3) {
+        while (Date.now() < deadline && atBottomRounds < 4) {
+          const scroller = getScroller();
           const prevCount = seen.size;
-          window.scrollTo(0, document.documentElement.scrollHeight);
-          await new Promise(r => setTimeout(r, 900));
+          const prevTop = scroller.scrollTop;
+          scroller.scrollTop = Math.min(scroller.scrollHeight, prevTop + scroller.clientHeight);
+          await new Promise(r => setTimeout(r, 200));
           collect();
-          if (seen.size === prevCount) {
-            staleRounds++;
+          const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 50;
+          if (atBottom && seen.size === prevCount) {
+            atBottomRounds++;
+            await new Promise(r => setTimeout(r, 500));
           } else {
-            staleRounds = 0;
+            atBottomRounds = 0;
           }
         }
         return Array.from(seen);
