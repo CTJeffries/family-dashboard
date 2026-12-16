@@ -1,6 +1,14 @@
 const DEFAULT_TIMEOUT_MS = 10000;
 
 /**
+ * Normalize raw Google Photos base URLs into deduplicated high-res (=s3840) URLs.
+ */
+function normalizePhotoUrls(rawUrls) {
+  const unique = Array.from(new Set(rawUrls));
+  return unique.map(url => `${url}=s3840`);
+}
+
+/**
  * Extract unique Google Photos image URLs from a shared album HTML page.
  * Strips any existing size suffix and requests high-res images suitable for 4K.
  */
@@ -10,8 +18,21 @@ function extractPhotoUrlsFromHtml(html) {
     ? pwMatches
     : (html.match(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]{35,}/g) || []);
 
-  const unique = Array.from(new Set(rawMatches));
-  return unique.map(url => `${url}=s3840`);
+  return normalizePhotoUrls(rawMatches);
+}
+
+/**
+ * Check whether the shared album's initial ds:1 payload contains a pagination token.
+ */
+function hasMorePagesInHtml(html) {
+  const match = html.match(/AF_initDataCallback\(\{key:\s*'ds:1'[\s\S]*?data:([\s\S]*?),\s*sideChannel:/);
+  if (!match) return false;
+  try {
+    const data = JSON.parse(match[1]);
+    return Boolean(Array.isArray(data) && data[2]);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -21,7 +42,7 @@ function extractPhotoUrlsFromHtml(html) {
 async function fetchGooglePhotosAlbum(albumUrl) {
   const trimmed = (albumUrl || '').trim();
   if (!trimmed) {
-    return { configured: false, photos: [] };
+    return { configured: false, photos: [], hasMore: false, finalUrl: null };
   }
 
   if (!/^https?:\/\//i.test(trimmed)) {
@@ -46,14 +67,17 @@ async function fetchGooglePhotosAlbum(albumUrl) {
 
     const html = await response.text();
     const photos = extractPhotoUrlsFromHtml(html);
+    const hasMore = hasMorePagesInHtml(html);
 
-    return { configured: true, photos };
+    return { configured: true, photos, hasMore, finalUrl: response.url };
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
 module.exports = {
+  normalizePhotoUrls,
   extractPhotoUrlsFromHtml,
+  hasMorePagesInHtml,
   fetchGooglePhotosAlbum
 };

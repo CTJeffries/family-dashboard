@@ -19,7 +19,7 @@ if (fs.existsSync(envPath)) {
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { loadCalendarEvents } = require('./calendar');
-const { fetchGooglePhotosAlbum } = require('./photos');
+const { fetchGooglePhotosAlbum, normalizePhotoUrls } = require('./photos');
 
 const isDevFlag = process.argv.includes('--dev') || process.env.DEV === 'true';
 const isKiosk = !isDevFlag && (app.isPackaged || process.argv.includes('--kiosk') || process.env.KIOSK === 'true');
@@ -69,12 +69,81 @@ function createWindow() {
   windows.push(window);
 }
 
+/**
+ * Load all photos from a large shared Google Photos album (>300 items)
+ * by scrolling the rendered page in a hidden BrowserWindow.
+ */
+async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
+  const scraperWindow = new BrowserWindow({
+    width: 1280,
+    height: 900,
+    show: false,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true
+    }
+  });
+
+  try {
+    await scraperWindow.loadURL(albumUrl);
+
+    const collected = await scraperWindow.webContents.executeJavaScript(`
+      (async () => {
+        const seen = new Set();
+        const collect = () => {
+          const htmlMatches = document.documentElement.innerHTML.match(/https:\\/\\/lh3\\.googleusercontent\\.com\\/pw\\/[A-Za-z0-9_-]+/g) || [];
+          for (const u of htmlMatches) seen.add(u);
+          for (const img of document.images) {
+            const m = (img.src || '').match(/https:\\/\\/lh3\\.googleusercontent\\.com\\/pw\\/[A-Za-z0-9_-]+/);
+            if (m) seen.add(m[0]);
+          }
+        };
+
+        collect();
+        let staleRounds = 0;
+        const deadline = Date.now() + 20000;
+
+        while (Date.now() < deadline && staleRounds < 3) {
+          const prevCount = seen.size;
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          await new Promise(r => setTimeout(r, 900));
+          collect();
+          if (seen.size === prevCount) {
+            staleRounds++;
+          } else {
+            staleRounds = 0;
+          }
+        }
+        return Array.from(seen);
+      })();
+    `);
+
+    const merged = Array.from(new Set([
+      ...initialPhotos,
+      ...normalizePhotoUrls(collected)
+    ]));
+    return merged;
+  } finally {
+    if (!scraperWindow.isDestroyed()) {
+      scraperWindow.destroy();
+    }
+  }
+}
+
 app.whenReady().then(() => {
   ipcMain.handle('calendar:get-events', () => {
     return loadCalendarEvents(path.join(__dirname, 'calendars'));
   });
-  ipcMain.handle('photos:get-album', () => {
-    return fetchGooglePhotosAlbum(process.env.GOOGLE_PHOTOS_ALBUM_URL);
+  ipcMain.handle('photos:get-album', async () => {
+    const result = await fetchGooglePhotosAlbum(process.env.GOOGLE_PHOTOS_ALBUM_URL);
+    if (result.configured && result.hasMore && result.finalUrl) {
+      try {
+        result.photos = await scrapeAllAlbumPhotos(result.finalUrl, result.photos);
+      } catch (err) {
+        console.warn('Could not paginate full Google Photos album, using initial batch:', err.message);
+      }
+    }
+    return result;
   });
   createWindow();
 });

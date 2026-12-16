@@ -34,15 +34,44 @@
     .bg-slide {
       position: absolute;
       inset: 0;
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
       opacity: 0;
       transition: opacity 1.5s ease-in-out;
+      overflow: hidden;
     }
 
     .bg-slide.is-active {
       opacity: 1;
+    }
+
+    .bg-slide-blur,
+    .bg-slide-main {
+      position: absolute;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+
+    .bg-slide-blur {
+      inset: -4%;
+      background-size: cover;
+      filter: blur(calc(var(--u) * 2.5)) brightness(0.72);
+      opacity: 0;
+    }
+
+    .bg-slide-main {
+      inset: 0;
+      background-size: cover;
+    }
+
+    .bg-slide.is-landscape .bg-slide-blur {
+      opacity: 1;
+    }
+
+    .bg-slide.is-landscape .bg-slide-main {
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 34%;
+      background-size: cover;
     }
 
     .app-container {
@@ -285,8 +314,14 @@
 </head>
 <body>
   <div class="bg-slideshow" aria-hidden="true">
-    <div id="bg-slide-a" class="bg-slide is-active" style="background-image: url('placeholder-background.jpg');"></div>
-    <div id="bg-slide-b" class="bg-slide"></div>
+    <div id="bg-slide-a" class="bg-slide is-active">
+      <div class="bg-slide-blur"></div>
+      <div class="bg-slide-main" style="background-image: url('placeholder-background.jpg');"></div>
+    </div>
+    <div id="bg-slide-b" class="bg-slide">
+      <div class="bg-slide-blur"></div>
+      <div class="bg-slide-main"></div>
+    </div>
   </div>
   <div class="app-container">
     <!-- Header section (top 16% + today's weather) -->
@@ -536,7 +571,10 @@
             return new Promise((resolve, reject) => {
               const img = new Image();
               img.referrerPolicy = 'no-referrer';
-              img.onload = () => resolve(url);
+              img.onload = () => resolve({
+                url,
+                isLandscape: img.naturalWidth > img.naturalHeight
+              });
               img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
               img.src = url;
             });
@@ -544,11 +582,15 @@
 
           async function showSlide(url) {
             try {
-              await preloadImage(url);
+              const { isLandscape } = await preloadImage(url);
               const nextSlot = activeSlideSlot === 'a' ? 'b' : 'a';
               const nextEl = document.getElementById(`bg-slide-${nextSlot}`);
               const prevEl = document.getElementById(`bg-slide-${activeSlideSlot}`);
-              nextEl.style.backgroundImage = `url('${url.replace(/'/g, "\\'")}')`;
+              const bgUrl = `url('${url.replace(/'/g, "\\'")}')`;
+
+              nextEl.classList.toggle('is-landscape', isLandscape);
+              nextEl.querySelector('.bg-slide-blur').style.backgroundImage = isLandscape ? bgUrl : '';
+              nextEl.querySelector('.bg-slide-main').style.backgroundImage = bgUrl;
               nextEl.classList.add('is-active');
               prevEl.classList.remove('is-active');
               activeSlideSlot = nextSlot;
@@ -557,37 +599,68 @@
             }
           }
 
+          function shuffleArray(items) {
+            const copy = items.slice();
+            for (let i = copy.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+          }
+
+          let cycleCompleted = false;
+          let isRefreshingAlbum = false;
+
+          async function refreshPhotosAlbum() {
+            if (isRefreshingAlbum) return false;
+            isRefreshingAlbum = true;
+            try {
+              if (!window.electronAPI || !window.electronAPI.getPhotosAlbum) return false;
+              const result = await window.electronAPI.getPhotosAlbum();
+              if (!result || !result.configured || !Array.isArray(result.photos) || result.photos.length === 0) {
+                return false;
+              }
+              slideshowPhotos = shuffleArray(result.photos);
+              slideshowIndex = 0;
+              console.log(`Loaded Google Photos album: ${slideshowPhotos.length} photos`);
+              return true;
+            } catch (error) {
+              console.error('Google Photos load error:', error);
+              return false;
+            } finally {
+              isRefreshingAlbum = false;
+            }
+          }
+
           async function advanceSlideshow() {
             if (slideshowPhotos.length === 0) return;
-            const url = slideshowPhotos[slideshowIndex % slideshowPhotos.length];
-            slideshowIndex = (slideshowIndex + 1) % slideshowPhotos.length;
+            if (cycleCompleted) {
+              cycleCompleted = false;
+              const refreshed = await refreshPhotosAlbum();
+              if (!refreshed && slideshowPhotos.length > 1) {
+                slideshowPhotos = shuffleArray(slideshowPhotos);
+              }
+            }
+            const url = slideshowPhotos[slideshowIndex];
+            slideshowIndex += 1;
+            if (slideshowIndex >= slideshowPhotos.length) {
+              slideshowIndex = 0;
+              cycleCompleted = true;
+            }
             await showSlide(url);
           }
 
           async function loadPhotosSlideshow() {
-            try {
-              if (!window.electronAPI || !window.electronAPI.getPhotosAlbum) return;
-              const result = await window.electronAPI.getPhotosAlbum();
-              if (!result || !result.configured || !Array.isArray(result.photos) || result.photos.length === 0) {
-                if (slideshowPhotos.length === 0) {
-                  await showSlide(FALLBACK_BG);
-                }
-                return;
-              }
+            const loaded = await refreshPhotosAlbum();
+            if (!loaded && slideshowPhotos.length === 0) {
+              await showSlide(FALLBACK_BG);
+              return;
+            }
 
-              slideshowPhotos = result.photos;
-              console.log(`Loaded Google Photos album: ${slideshowPhotos.length} photos`);
-              if (slideshowIndex >= slideshowPhotos.length) {
-                slideshowIndex = 0;
-              }
-
-              if (!slideshowTimer) {
-                await advanceSlideshow();
-                const intervalSeconds = (window.electronAPI.config && window.electronAPI.config.photoIntervalSeconds) || 30;
-                slideshowTimer = setInterval(advanceSlideshow, Math.max(5, intervalSeconds) * 1000);
-              }
-            } catch (error) {
-              console.error('Google Photos load error:', error);
+            if (!slideshowTimer && slideshowPhotos.length > 0) {
+              await advanceSlideshow();
+              const intervalSeconds = (window.electronAPI.config && window.electronAPI.config.photoIntervalSeconds) || 30;
+              slideshowTimer = setInterval(advanceSlideshow, Math.max(1, intervalSeconds) * 1000);
             }
           }
 
@@ -598,13 +671,14 @@
           window.addEventListener('online', () => {
             loadWeather();
             loadCalendar();
-            loadPhotosSlideshow();
+            if (slideshowPhotos.length === 0) {
+              loadPhotosSlideshow();
+            }
           });
           setInterval(() => {
             loadWeather();
             loadCalendar();
           }, 15 * 60 * 1000);
-          setInterval(loadPhotosSlideshow, 60 * 60 * 1000);
 
           // Update clock immediately and then every second
           updateClock();
