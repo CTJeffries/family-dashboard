@@ -1,0 +1,12 @@
+appId: com.family-dashboard.app
+productName: Family Dashboard
+
+# For development builds with --dir, these targets will be skipped
+# Distribution builds (npm run build for release) would use these:
+# mac: { target: dmg }
+# win: { target: nsis }
+# linux: { target: AppImage }
+
+# Directories config - where to output packaged artifacts
+directories:
+  output: dist

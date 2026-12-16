@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Family Dashboard</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com/ blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src *;">
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-image: url('yellow-green-leafaed-trees-4k-ye-2160x3840.jpg');
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      color: #fff;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+
+    /* Everything scales with viewport width (--u = 1% of width), so the
+       same layout works in the 540px dev window and on the 2160px display. */
+    .app-container {
+      --u: 1vw;
+      --gap: calc(var(--u) * 1.5);
+      height: 100vh;
+      width: 100vw;
+      padding: var(--gap);
+      display: grid;
+      /* 16% header / 33.33% open (background shows) / 16.67% (1/6) forecast / 34% calendar
+         (fr units absorb the gaps) */
+      grid-template-rows: 16fr 33.33fr 16.67fr 34fr;
+      gap: var(--gap);
+    }
+
+    .app-container > * { min-height: 0; min-width: 0; }
+
+    .header-section {
+      grid-row: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--gap);
+    }
+
+    .clock-section,
+    .today-weather-section,
+    .calendar-section,
+    .forecast-container-wrapper {
+      background: transparent;
+      border-radius: calc(var(--u) * 3);
+      padding: calc(var(--u) * 3);
+      overflow: hidden;
+    }
+
+    .clock-section,
+    .today-weather-section {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* Calendar goes here later */
+    .calendar-section { grid-row: 4; display: flex; flex-direction: column; }
+
+    /* Forecast: one row of 5 day columns, in 1/6 of the screen height */
+    .forecast-container-wrapper {
+      grid-row: 3;
+      padding: calc(var(--u) * 1.5);
+      display: flex;
+      flex-direction: row;
+      gap: calc(var(--u) * 1);
+    }
+
+    .forecast-day {
+      flex: 1;
+      min-height: 0;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: calc(var(--u) * 1);
+      text-align: center;
+    }
+
+    .day-name { font-size: calc(var(--u) * 3.4); font-weight: 400; line-height: 1; }
+    .forecast-icon { font-size: calc(var(--u) * 6.5); line-height: 1; text-align: center; }
+    .day-temp { font-size: calc(var(--u) * 2.8); font-weight: 300; line-height: 1; white-space: nowrap; }
+    .day-temp .low { opacity: 0.7; }
+
+    .today-weather { display: flex; flex-direction: column; align-items: center; }
+    .today-icon { font-size: calc(var(--u) * 14); line-height: 1; }
+    .today-temp { font-size: calc(var(--u) * 8); font-weight: 200; }
+
+    .clock {
+      font-size: calc(var(--u) * 14);
+      font-weight: 200;
+      line-height: 1;
+      letter-spacing: -0.02em;
+    }
+    .date-line { font-size: calc(var(--u) * 2.6); font-weight: 300; color: #fff; margin-top: calc(var(--u) * 1); text-align: center; }
+
+    .loading, .error { color: #666; font-style: italic; }
+    .error { color: #d9534f; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header section (top 16% + today's weather) -->
+    <div class="header-section">
+      <div id="clock-section" class="clock-section">
+        <div id="clock" class="clock"></div>
+        <div id="full-date" class="date-line"></div>
+      </div>
+      <div id="today-weather-section" class="today-weather-section">
+        <div id="weather-placeholder"></div>
+      </div>
+    </div>
+
+    <!-- Forecast section (1/6 of screen, directly above calendar) -->
+    <div id="forecast-container-wrapper" class="forecast-container-wrapper"></div>
+
+    <!-- Calendar section (bottom 34%) - to be built -->
+    <div id="calendar-section" class="calendar-section"></div>
+  </div>
+
+  <script>
+    (function() {
+      window.addEventListener('load', async function() {
+        try {
+          // Weather icons mapping
+          function getWeatherIcon(wmoCode) {
+            const codes = {
+              0: '🌤️', 1: '☀️', 2: '⛅', 3: '⛅', 45: '🌫️', 46: '🌫️',
+              48: '🌫️', 51: '💧', 53: '💧', 55: '💧', 56: '💨',
+              61: '🌧️', 63: '🌧️', 65: '🌧️', 66: '💨', 67: '💨',
+              71: '❄️', 73: '❄️', 75: '❄️', 77: '❄️',
+              80: '🌧️', 81: '🌧️', 82: '🌧️', 85: '❄️', 86: '❄️',
+              95: '⚡', 96: '⚡', 97: '⛈️', 99: '⚡'
+            };
+            return codes[wmoCode] || '☁️';
+          }
+
+          function celsiusToFahrenheit(c) {
+            return Math.round(c * 1.8 + 32);
+          }
+
+          async function loadWeather() {
+            var weatherPlaceholder = document.getElementById('weather-placeholder');
+
+            try {
+              var response = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.661129&longitude=-91.530167&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_min,temperature_2m_max&forecast_days=6&timezone=auto');
+
+              if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+              var data = await response.json();
+
+              // Render today's weather
+              var current = data.current;
+              var wmoCode = current.weather_code;
+              var icon = getWeatherIcon(wmoCode);
+              var tempF = celsiusToFahrenheit(current.temperature_2m);
+
+              weatherPlaceholder.innerHTML = `
+                <div class="today-weather">
+                  <div class="today-icon">${icon}</div>
+                  <div class="today-temp">${tempF}°F</div>
+                </div>`;
+
+              // Render 5-day forecast
+              var daily = data.daily;
+              var today = new Date().toDateString();
+              var dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+              var todayIdx = new Date(today).getDay();
+
+              var forecastDays = [];
+              for (var i = 1; i <= 5; i++) {
+                var targetDate = new Date(today);
+                targetDate.setDate(targetDate.getDate() + i);
+
+                // Local date (toISOString would be UTC and can be off by a day)
+                var dateStr = targetDate.getFullYear() + '-' +
+                  String(targetDate.getMonth() + 1).padStart(2, '0') + '-' +
+                  String(targetDate.getDate()).padStart(2, '0');
+                var forecastPeriodIndex = daily.time.findIndex(function(t) { return t.startsWith(dateStr); });
+
+                if (forecastPeriodIndex >= 0 && forecastPeriodIndex < daily.weather_code.length) {
+                  forecastDays.push({
+                    name: dayNames[(todayIdx + i) % 7],
+                    icon: getWeatherIcon(daily.weather_code[forecastPeriodIndex]),
+                    high: celsiusToFahrenheit(daily.temperature_2m_max[forecastPeriodIndex]),
+                    low: celsiusToFahrenheit(daily.temperature_2m_min[forecastPeriodIndex])
+                  });
+                } else {
+                  forecastDays.push({
+                    name: dayNames[(todayIdx + i) % 7],
+                    icon: getWeatherIcon(daily.weather_code[0]),
+                    high: celsiusToFahrenheit(daily.temperature_2m_max[0]),
+                    low: celsiusToFahrenheit(daily.temperature_2m_min[0])
+                  });
+                }
+              }
+
+              var forecastContainer = document.getElementById('forecast-container-wrapper');
+              forecastContainer.innerHTML = forecastDays.map(function(day) {
+                return `
+                  <div class="forecast-day">
+                    <div class="day-name">${day.name}</div>
+                    <div class="forecast-icon">${day.icon}</div>
+                    <div class="day-temp">${day.high}° / <span class="low">${day.low}°</span></div>
+                  </div>`;
+              }).join('');
+
+            } catch (error) {
+              console.error('Weather load error:', error);
+              weatherPlaceholder.innerHTML = `<div class="error">⚠️ Unable to load weather. Please check your internet connection.</div>`;
+            }
+          }
+
+          // Update clock every second
+          function updateClock() {
+            var now = new Date();
+            document.getElementById('clock').textContent = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+            document.getElementById('full-date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', year: 'numeric' });
+          }
+
+          // Load weather when page is ready
+          loadWeather();
+
+          // Update clock immediately and then every second
+          updateClock();
+          setInterval(updateClock, 1000);
+        } catch (e) {
+          console.error('Fatal error:', e);
+          document.getElementById('weather-placeholder').innerHTML = `<div class="error">⚠️ App error</div>`;
+        }
+      });
+    })();
+  </script>
+</body></html>

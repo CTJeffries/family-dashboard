@@ -1,0 +1,19 @@
+{
+  "name": "family-dashboard",
+  "version": "1.0.0",
+  "description": "4K Portrait Family Dashboard for Raspberry Pi",
+  "main": "main.js",
+  "scripts": {
+    "build": "electron-builder --dir",
+    "start": "electron .",
+    "start:windowed": "DEBUG=electron:* electron ."
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  }
+}
