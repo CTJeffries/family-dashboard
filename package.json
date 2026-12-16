@@ -6,6 +6,7 @@
   "scripts": {
     "build": "electron-builder --dir",
     "start": "electron main.js",
+    "start:kiosk": "electron main.js --kiosk",
     "start:windowed": "DEBUG=electron:* electron ."
   },
   "dependencies": {

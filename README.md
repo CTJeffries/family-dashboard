@@ -32,9 +32,10 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 
 ## Scripts
 
-- `npm start` — Launch the Electron app (`electron main.js`).
-- `npm run start:windowed` — Launch with Electron debug logging enabled.
-- `npm run build` — Package an unpacked build into `dist/` using `electron-builder --dir`.
+- `npm start` — Launch in a 540×960 portrait debug window with DevTools.
+- `npm run start:kiosk` — Launch in fullscreen kiosk mode (for the 4K portrait TV).
+- `npm run start:windowed` — Launch in debug mode with Electron debug logging enabled.
+- `npm run build` — Package an unpacked build into `dist/` using `electron-builder --dir` (packaged builds default to kiosk mode; pass `--dev` to force debug window).
 
 ## Requirements
 
@@ -43,4 +44,4 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 
 ## Building for Raspberry Pi
 
-After building with `npm run build`, copy the `dist/` output to your Raspberry Pi. For production kiosk use, update the `BrowserWindow` options in `main.js` (e.g., `fullscreen: true`, `frame: false`, and remove `openDevTools`).
+After building with `npm run build`, copy the `dist/` output to your Raspberry Pi. Packaged builds automatically launch in fullscreen kiosk mode, or you can run `npm run start:kiosk` directly from source.

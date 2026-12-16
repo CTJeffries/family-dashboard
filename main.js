@@ -19,24 +19,37 @@ if (fs.existsSync(envPath)) {
 
 const { app, BrowserWindow } = require('electron');
 
+const isDevFlag = process.argv.includes('--dev') || process.env.DEV === 'true';
+const isKiosk = !isDevFlag && (app.isPackaged || process.argv.includes('--kiosk') || process.env.KIOSK === 'true');
+
 let windows = [];
 
 function createWindow() {
   const window = new BrowserWindow({
-    width: 540,
-    height: 960,
-    x: 100,
-    y: 50,
-    fullscreen: false,
-    frame: true,
+    ...(isKiosk
+      ? {
+          fullscreen: true,
+          kiosk: true,
+          frame: false,
+          autoHideMenuBar: true,
+          alwaysOnTop: false
+        }
+      : {
+          width: 540,
+          height: 960,
+          x: 100,
+          y: 50,
+          fullscreen: false,
+          frame: true,
+          autoHideMenuBar: false,
+          alwaysOnTop: true
+        }),
     backgroundColor: '#1a1a2e',
-    minimizable: true,
-    maximizable: true,
+    minimizable: !isKiosk,
+    maximizable: !isKiosk,
     closable: true,
     show: true,
-    autoHideMenuBar: false,
-    skipTaskbar: false,
-    alwaysOnTop: true,
+    skipTaskbar: isKiosk,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -44,7 +57,9 @@ function createWindow() {
     }
   });
 
-  window.webContents.openDevTools({ mode: 'detach' });
+  if (!isKiosk) {
+    window.webContents.openDevTools({ mode: 'detach' });
+  }
   window.loadFile(path.join(__dirname, 'index.html'));
   window.on('closed', () => {
     windows = windows.filter(w => w !== window);
