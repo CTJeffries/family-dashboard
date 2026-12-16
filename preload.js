@@ -1,5 +1,5 @@
 // Preload script for Electron app
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   config: {
     lat: process.env.LATITUDE,
     lon: process.env.LONGITUDE
-  }
+  },
+  getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events')
 });

@@ -65,8 +65,160 @@
       align-items: center;
     }
 
-    /* Calendar goes here later */
-    .calendar-section { grid-row: 4; display: flex; flex-direction: column; }
+    /* Two-week calendar (Monday–Sunday) */
+    .calendar-section {
+      grid-row: 4;
+      display: flex;
+      flex-direction: column;
+      gap: calc(var(--u) * 0.8);
+      padding: calc(var(--u) * 1.5);
+      background: rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(calc(var(--u) * 0.8));
+    }
+
+    .calendar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: calc(var(--u) * 1);
+      flex-shrink: 0;
+    }
+
+    .calendar-title {
+      font-size: calc(var(--u) * 2.6);
+      font-weight: 400;
+      letter-spacing: 0.02em;
+    }
+
+    .calendar-legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: calc(var(--u) * 1.2);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--u) * 0.5);
+      font-size: calc(var(--u) * 1.8);
+      font-weight: 300;
+      opacity: 0.9;
+    }
+
+    .legend-dot {
+      width: calc(var(--u) * 1);
+      height: calc(var(--u) * 1);
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .calendar-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: calc(var(--u) * 0.6);
+      flex-shrink: 0;
+    }
+
+    .weekday-label {
+      font-size: calc(var(--u) * 1.8);
+      font-weight: 500;
+      text-align: center;
+      opacity: 0.75;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .calendar-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+      gap: calc(var(--u) * 0.6);
+    }
+
+    .calendar-day {
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: calc(var(--u) * 0.35);
+      padding: calc(var(--u) * 0.6);
+      border-radius: calc(var(--u) * 1.2);
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .calendar-day.is-today {
+      background: rgba(255, 255, 255, 0.2);
+      box-shadow: inset 0 0 0 calc(var(--u) * 0.15) rgba(255, 255, 255, 0.55);
+    }
+
+    .calendar-day.is-past {
+      opacity: 0.65;
+    }
+
+    .calendar-day-number {
+      font-size: calc(var(--u) * 1.9);
+      font-weight: 500;
+      line-height: 1.1;
+      flex-shrink: 0;
+    }
+
+    .calendar-day.is-today .calendar-day-number {
+      font-weight: 700;
+    }
+
+    .calendar-events {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: calc(var(--u) * 0.3);
+      overflow: hidden;
+    }
+
+    .calendar-event {
+      font-size: calc(var(--u) * 1.55);
+      line-height: 1.2;
+      padding: calc(var(--u) * 0.25) calc(var(--u) * 0.45);
+      border-radius: calc(var(--u) * 0.45);
+      background: rgba(0, 0, 0, 0.32);
+      border-left: calc(var(--u) * 0.35) solid #4fc3f7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex-shrink: 0;
+    }
+
+    .calendar-event.is-all-day {
+      background: rgba(255, 255, 255, 0.16);
+      font-weight: 500;
+    }
+
+    .calendar-event-time {
+      opacity: 0.78;
+      margin-right: calc(var(--u) * 0.35);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .calendar-more {
+      font-size: calc(var(--u) * 1.45);
+      opacity: 0.75;
+      padding-left: calc(var(--u) * 0.3);
+      flex-shrink: 0;
+    }
+
+    .calendar-empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: calc(var(--u) * 2.1);
+      opacity: 0.75;
+      text-align: center;
+    }
 
     /* Forecast: one row of 5 day columns, in 1/6 of the screen height */
     .forecast-container-wrapper {
@@ -232,6 +384,117 @@
             }
           }
 
+          function escapeHtml(str) {
+            return String(str)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+          }
+
+          function formatEventTime(isoStr) {
+            const d = new Date(isoStr);
+            return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          }
+
+          function getEventsForDay(events, dayStart, dayEnd) {
+            return events.filter(ev => {
+              const evStart = new Date(ev.start);
+              let evEnd = new Date(ev.end);
+              // iCal all-day DTEND is exclusive (midnight of the day after)
+              if (ev.isAllDay && evEnd > evStart) {
+                evEnd = new Date(evEnd.getTime() - 1);
+              }
+              return evStart <= dayEnd && evEnd >= dayStart;
+            });
+          }
+
+          function renderCalendar(data) {
+            const calendarSection = document.getElementById('calendar-section');
+            const rangeStart = new Date(data.rangeStart);
+            const rangeEnd = new Date(data.rangeEnd);
+            const now = new Date();
+            const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+
+            const titleStart = rangeStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            const titleEnd = rangeEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+            const legendHtml = (data.sources || []).map(src => `
+              <span class="legend-item" title="${src.ok ? 'Loaded' : 'Failed to load'}">
+                <span class="legend-dot" style="background:${escapeHtml(src.color)};"></span>
+                <span>${escapeHtml(src.name)}${src.ok ? '' : ' ⚠️'}</span>
+              </span>`).join('');
+
+            const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const weekdayHtml = weekdays.map(d => `<div class="weekday-label">${d}</div>`).join('');
+
+            const maxEventsPerDay = 4;
+            const daysHtml = [];
+            for (let i = 0; i < 14; i++) {
+              const dayStart = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate() + i, 0, 0, 0, 0);
+              const dayEnd = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate() + i, 23, 59, 59, 999);
+              const isToday = dayStart.getTime() === todayStart.getTime();
+              const isPast = dayStart.getTime() < todayStart.getTime();
+
+              const dayLabel = (i === 0 || dayStart.getDate() === 1)
+                ? dayStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                : String(dayStart.getDate());
+
+              const dayEvents = getEventsForDay(data.events || [], dayStart, dayEnd);
+              const visibleEvents = dayEvents.slice(0, maxEventsPerDay);
+              const overflowCount = dayEvents.length - visibleEvents.length;
+
+              const eventsHtml = visibleEvents.map(ev => {
+                const timePart = ev.isAllDay
+                  ? ''
+                  : `<span class="calendar-event-time">${formatEventTime(ev.start)}</span>`;
+                return `<div class="calendar-event${ev.isAllDay ? ' is-all-day' : ''}" style="border-left-color:${escapeHtml(ev.color)};">${timePart}${escapeHtml(ev.summary)}</div>`;
+              }).join('');
+
+              const moreHtml = overflowCount > 0
+                ? `<div class="calendar-more">+${overflowCount} more</div>`
+                : '';
+
+              daysHtml.push(`
+                <div class="calendar-day${isToday ? ' is-today' : ''}${isPast ? ' is-past' : ''}">
+                  <div class="calendar-day-number">${dayLabel}</div>
+                  <div class="calendar-events">${eventsHtml}${moreHtml}</div>
+                </div>`);
+            }
+
+            calendarSection.innerHTML = `
+              <div class="calendar-header">
+                <div class="calendar-title">${titleStart} – ${titleEnd}</div>
+                <div class="calendar-legend">${legendHtml}</div>
+              </div>
+              <div class="calendar-weekdays">${weekdayHtml}</div>
+              <div class="calendar-grid">${daysHtml.join('')}</div>`;
+          }
+
+          let hasCalendarData = false;
+
+          async function loadCalendar() {
+            const calendarSection = document.getElementById('calendar-section');
+            if (!hasCalendarData) {
+              calendarSection.innerHTML = '<div class="calendar-empty">Loading calendar…</div>';
+            }
+
+            try {
+              if (!window.electronAPI || !window.electronAPI.getCalendarEvents) {
+                throw new Error('Calendar API unavailable');
+              }
+              const data = await window.electronAPI.getCalendarEvents();
+              renderCalendar(data);
+              hasCalendarData = true;
+            } catch (error) {
+              console.error('Calendar load error:', error);
+              if (!hasCalendarData) {
+                calendarSection.innerHTML = '<div class="calendar-empty">Unable to load calendar events.</div>';
+              }
+            }
+          }
+
           // Update clock every second
           function updateClock() {
             const now = new Date();
@@ -239,10 +502,17 @@
             document.getElementById('full-date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', year: 'numeric' });
           }
 
-          // Load weather when page is ready, when network returns, and every 15 minutes
+          // Load weather and calendar when page is ready, when network returns, and every 15 minutes
           loadWeather();
-          window.addEventListener('online', loadWeather);
-          setInterval(loadWeather, 15 * 60 * 1000);
+          loadCalendar();
+          window.addEventListener('online', () => {
+            loadWeather();
+            loadCalendar();
+          });
+          setInterval(() => {
+            loadWeather();
+            loadCalendar();
+          }, 15 * 60 * 1000);
 
           // Update clock immediately and then every second
           updateClock();

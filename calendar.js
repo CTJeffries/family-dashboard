@@ -1,0 +1,189 @@
+const fs = require('fs');
+const path = require('path');
+const ical = require('node-ical');
+
+const CALENDAR_COLORS = [
+  '#4fc3f7', // sky blue
+  '#81c784', // green
+  '#ffb74d', // amber
+  '#ba68c8', // purple
+  '#f06292', // pink
+  '#4db6ac'  // teal
+];
+
+/**
+ * Compute the 2-week window starting Monday 00:00:00 of the current week
+ * through Sunday 23:59:59.999 of next week.
+ */
+function getTwoWeekRange(referenceDate = new Date()) {
+  const day = referenceDate.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const start = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() + diffToMonday,
+    0, 0, 0, 0
+  );
+  const end = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate() + 13,
+    23, 59, 59, 999
+  );
+  return { start, end };
+}
+
+/**
+ * Parse a calendar entry from env like "Family|https://..." or "https://...".
+ */
+function parseEnvCalendarEntry(rawEntry, fallbackName) {
+  const trimmed = rawEntry.trim();
+  if (!trimmed) return null;
+
+  const pipeIdx = trimmed.indexOf('|');
+  if (pipeIdx > 0 && /^https?:\/\//i.test(trimmed.slice(pipeIdx + 1).trim())) {
+    return {
+      name: trimmed.slice(0, pipeIdx).trim() || fallbackName,
+      url: trimmed.slice(pipeIdx + 1).trim()
+    };
+  }
+  return { name: fallbackName, url: trimmed };
+}
+
+/**
+ * Discover all configured calendar sources from calendars/*.ics and env vars.
+ */
+function getCalendarSources(calendarsDir) {
+  const sources = [];
+
+  // 1. Local .ics files in calendars/
+  if (fs.existsSync(calendarsDir)) {
+    const files = fs.readdirSync(calendarsDir)
+      .filter(f => f.toLowerCase().endsWith('.ics'))
+      .sort((a, b) => a.localeCompare(b));
+
+    for (const file of files) {
+      sources.push({
+        type: 'file',
+        name: file.replace(/\.ics$/i, ''),
+        target: path.join(calendarsDir, file)
+      });
+    }
+  }
+
+  // 2. Comma-separated CALENDAR_URLS in .env
+  if (process.env.CALENDAR_URLS) {
+    process.env.CALENDAR_URLS.split(',').forEach((entry, idx) => {
+      const parsed = parseEnvCalendarEntry(entry, `Calendar ${idx + 1}`);
+      if (parsed) {
+        sources.push({ type: 'url', name: parsed.name, target: parsed.url });
+      }
+    });
+  }
+
+  // 3. Numbered CALENDAR_1, CALENDAR_2, ... in .env
+  const numberedKeys = Object.keys(process.env)
+    .filter(k => /^CALENDAR_\d+$/.test(k))
+    .sort((a, b) => Number(a.split('_')[1]) - Number(b.split('_')[1]));
+
+  for (const key of numberedKeys) {
+    const parsed = parseEnvCalendarEntry(process.env[key], key.replace('_', ' '));
+    if (parsed) {
+      sources.push({ type: 'url', name: parsed.name, target: parsed.url });
+    }
+  }
+
+  return sources.map((src, idx) => ({
+    ...src,
+    color: CALENDAR_COLORS[idx % CALENDAR_COLORS.length]
+  }));
+}
+
+/**
+ * Expand all VEVENT items from a parsed ICS object within [start, end].
+ */
+function extractEventsFromICS(parsedICS, source, start, end) {
+  const events = [];
+
+  for (const item of Object.values(parsedICS)) {
+    if (!item || item.type !== 'VEVENT') continue;
+
+    let occurrences = [];
+    try {
+      occurrences = ical.expandRecurringEvent(item, {
+        from: start,
+        to: end,
+        expandOngoing: true
+      });
+    } catch (err) {
+      console.warn(`Skipping malformed event "${item.summary || 'Untitled'}" in ${source.name}:`, err.message);
+      continue;
+    }
+
+    for (const occ of occurrences) {
+      if (!occ.start) continue;
+      const isAllDay = Boolean(occ.isFullDay || item.datetype === 'date' || item.start?.dateOnly);
+      const occEnd = occ.end || occ.start;
+      events.push({
+        id: `${source.name}-${item.uid || item.summary || ''}-${occ.start.toISOString()}`,
+        summary: item.summary || '(No title)',
+        start: occ.start.toISOString(),
+        end: occEnd.toISOString(),
+        isAllDay,
+        calendarName: source.name,
+        color: source.color
+      });
+    }
+  }
+
+  return events;
+}
+
+/**
+ * Load and merge events from all configured iCal files and URLs.
+ */
+async function loadCalendarEvents(calendarsDir) {
+  const { start, end } = getTwoWeekRange();
+  const sources = getCalendarSources(calendarsDir);
+
+  const results = await Promise.allSettled(
+    sources.map(async (source) => {
+      const parsed = source.type === 'file'
+        ? await ical.async.parseFile(source.target)
+        : await ical.async.fromURL(source.target);
+      return extractEventsFromICS(parsed, source, start, end);
+    })
+  );
+
+  const events = [];
+  const sourceStatus = sources.map((source, idx) => {
+    const res = results[idx];
+    if (res.status === 'fulfilled') {
+      events.push(...res.value);
+      return { name: source.name, color: source.color, type: source.type, ok: true };
+    }
+    console.error(`Failed to load calendar "${source.name}":`, res.reason);
+    return { name: source.name, color: source.color, type: source.type, ok: false };
+  });
+
+  events.sort((a, b) => {
+    if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
+    const timeDiff = new Date(a.start) - new Date(b.start);
+    if (timeDiff !== 0) return timeDiff;
+    return a.summary.localeCompare(b.summary);
+  });
+
+  return {
+    rangeStart: start.toISOString(),
+    rangeEnd: end.toISOString(),
+    sources: sourceStatus,
+    events
+  };
+}
+
+module.exports = {
+  getTwoWeekRange,
+  getCalendarSources,
+  extractEventsFromICS,
+  loadCalendarEvents
+};
