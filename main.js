@@ -143,20 +143,27 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
   }
 }
 
+async function loadFullPhotosAlbum(albumUrl) {
+  const result = await fetchGooglePhotosAlbum(albumUrl);
+  if (result.configured && result.hasMore && result.finalUrl) {
+    try {
+      result.photos = await scrapeAllAlbumPhotos(result.finalUrl, result.photos);
+    } catch (err) {
+      console.warn('Could not paginate full Google Photos album, using initial batch:', err.message);
+    }
+  }
+  return result;
+}
+
 app.whenReady().then(() => {
   ipcMain.handle('calendar:get-events', () => {
     return loadCalendarEvents(path.join(__dirname, 'calendars'));
   });
-  ipcMain.handle('photos:get-album', async () => {
-    const result = await fetchGooglePhotosAlbum(process.env.GOOGLE_PHOTOS_ALBUM_URL);
-    if (result.configured && result.hasMore && result.finalUrl) {
-      try {
-        result.photos = await scrapeAllAlbumPhotos(result.finalUrl, result.photos);
-      } catch (err) {
-        console.warn('Could not paginate full Google Photos album, using initial batch:', err.message);
-      }
-    }
-    return result;
+  ipcMain.handle('photos:get-album', () => {
+    return loadFullPhotosAlbum(process.env.GOOGLE_PHOTOS_ALBUM_URL);
+  });
+  ipcMain.handle('photos:get-night-gallery', () => {
+    return loadFullPhotosAlbum(process.env.NIGHT_GALLERY_ALBUM_URL);
   });
   createWindow();
 });

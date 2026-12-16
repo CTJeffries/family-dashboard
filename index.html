@@ -29,6 +29,7 @@
       inset: 0;
       z-index: 0;
       overflow: hidden;
+      transition: filter 1.5s ease;
     }
 
     .bg-slide {
@@ -85,6 +86,68 @@
          (fr units absorb the gaps) */
       grid-template-rows: 16fr 33.33fr 16.67fr 34fr;
       gap: var(--gap);
+      transition: filter 1.5s ease;
+    }
+
+    body.is-night-mode .bg-slideshow,
+    body.is-night-mode .app-container {
+      filter: brightness(0.45);
+    }
+
+    /* Night mode art gallery (replaces calendar when active) */
+    .night-gallery-section {
+      grid-row: 4;
+      position: relative;
+      display: none;
+      border-radius: calc(var(--u) * 3);
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(calc(var(--u) * 0.8));
+      overflow: hidden;
+    }
+
+    body.is-night-mode.has-night-gallery .calendar-section {
+      display: none;
+    }
+
+    body.is-night-mode.has-night-gallery .night-gallery-section {
+      display: block;
+    }
+
+    .night-gallery-slide {
+      position: absolute;
+      inset: calc(var(--u) * 1.5);
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: calc(var(--u) * 1.5);
+      opacity: 0;
+      transition: opacity 1.5s ease-in-out;
+    }
+
+    .night-gallery-slide.is-active {
+      opacity: 1;
+    }
+
+    .night-gallery-item {
+      flex: 1;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .night-gallery-item img {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: calc(var(--u) * 1.5);
+      filter: drop-shadow(0 calc(var(--u) * 0.5) calc(var(--u) * 1.5) rgba(0, 0, 0, 0.65));
     }
 
     .app-container > * { min-height: 0; min-width: 0; }
@@ -338,8 +401,14 @@
     <!-- Forecast section (1/6 of screen, directly above calendar) -->
     <div id="forecast-container-wrapper" class="forecast-container-wrapper"></div>
 
-    <!-- Calendar section (bottom 34%) - to be built -->
+    <!-- Calendar section (bottom 34%) -->
     <div id="calendar-section" class="calendar-section"></div>
+
+    <!-- Night mode art gallery (replaces calendar during night mode) -->
+    <div id="night-gallery-section" class="night-gallery-section">
+      <div id="night-gallery-slide-a" class="night-gallery-slide"></div>
+      <div id="night-gallery-slide-b" class="night-gallery-slide"></div>
+    </div>
   </div>
 
   <script>
@@ -594,6 +663,7 @@
               nextEl.classList.add('is-active');
               prevEl.classList.remove('is-active');
               activeSlideSlot = nextSlot;
+              console.log(`Main slide (${isLandscape ? 'landscape' : 'portrait'})`);
             } catch (err) {
               console.warn(err.message);
             }
@@ -664,15 +734,178 @@
             }
           }
 
+          let nightGalleryPhotos = [];
+          let nightGalleryIndex = 0;
+          let nightGalleryCycleCompleted = false;
+          let isRefreshingNightGallery = false;
+          let nightGalleryTimer = null;
+          let lastNightModeState = null;
+
+          function parseTimeToMinutes(timeStr) {
+            if (!timeStr) return null;
+            const normalized = String(timeStr).trim().replace('::', ':');
+            const match = normalized.match(/^(\d{1,2}):(\d{2})$/);
+            if (!match) return null;
+            const hours = Number(match[1]);
+            const mins = Number(match[2]);
+            if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
+            return hours * 60 + mins;
+          }
+
+          function isNightModeNow(now = new Date()) {
+            const config = window.electronAPI && window.electronAPI.config;
+            const startMins = parseTimeToMinutes(config && config.nightModeStart);
+            const endMins = parseTimeToMinutes(config && config.nightModeEnd);
+            if (startMins === null || endMins === null || startMins === endMins) {
+              return false;
+            }
+            const nowMins = now.getHours() * 60 + now.getMinutes();
+            if (startMins > endMins) {
+              return nowMins >= startMins || nowMins < endMins;
+            }
+            return nowMins >= startMins && nowMins < endMins;
+          }
+
+          async function refreshNightGalleryAlbum() {
+            if (isRefreshingNightGallery) return false;
+            isRefreshingNightGallery = true;
+            try {
+              if (!window.electronAPI || !window.electronAPI.getNightGallery) return false;
+              const result = await window.electronAPI.getNightGallery();
+              if (!result || !result.configured || !Array.isArray(result.photos) || result.photos.length === 0) {
+                document.body.classList.remove('has-night-gallery');
+                return false;
+              }
+              nightGalleryPhotos = shuffleArray(result.photos);
+              nightGalleryIndex = 0;
+              document.body.classList.add('has-night-gallery');
+              console.log(`Loaded Night Gallery album: ${nightGalleryPhotos.length} photos`);
+              return true;
+            } catch (error) {
+              console.error('Night Gallery load error:', error);
+              return false;
+            } finally {
+              isRefreshingNightGallery = false;
+            }
+          }
+
+          function pullNextNightGalleryIndex() {
+            const idx = nightGalleryIndex;
+            nightGalleryIndex += 1;
+            if (nightGalleryIndex >= nightGalleryPhotos.length) {
+              nightGalleryIndex = 0;
+              nightGalleryCycleCompleted = true;
+            }
+            return idx;
+          }
+
+          async function advanceNightGallery() {
+            if (!document.body.classList.contains('is-night-mode') || nightGalleryPhotos.length === 0) return;
+
+            if (nightGalleryCycleCompleted) {
+              nightGalleryCycleCompleted = false;
+              const refreshed = await refreshNightGalleryAlbum();
+              if (!refreshed && nightGalleryPhotos.length > 1) {
+                nightGalleryPhotos = shuffleArray(nightGalleryPhotos);
+              }
+            }
+
+            try {
+              const firstUrl = nightGalleryPhotos[pullNextNightGalleryIndex()];
+              const first = await preloadImage(firstUrl);
+              const displayPhotos = [first];
+
+              // If portrait, scan ahead up to 5 items to pair with a second portrait photo
+              if (!first.isLandscape && nightGalleryPhotos.length > 1) {
+                const maxLookahead = Math.min(5, nightGalleryPhotos.length - 1);
+                for (let offset = 0; offset < maxLookahead; offset++) {
+                  const candidateIdx = (nightGalleryIndex + offset) % nightGalleryPhotos.length;
+                  try {
+                    const candidate = await preloadImage(nightGalleryPhotos[candidateIdx]);
+                    if (!candidate.isLandscape) {
+                      if (candidateIdx !== nightGalleryIndex) {
+                        const tmp = nightGalleryPhotos[nightGalleryIndex];
+                        nightGalleryPhotos[nightGalleryIndex] = nightGalleryPhotos[candidateIdx];
+                        nightGalleryPhotos[candidateIdx] = tmp;
+                      }
+                      pullNextNightGalleryIndex();
+                      displayPhotos.push(candidate);
+                      break;
+                    }
+                  } catch {
+                    // Ignore failed preload and keep looking
+                  }
+                }
+              }
+
+              console.log(`Night gallery (${displayPhotos.map(p => p.isLandscape ? 'landscape' : 'portrait').join(' + ')})`);
+
+              let activeGallerySlot = 'a';
+              if (document.getElementById('night-gallery-slide-a').classList.contains('is-active')) {
+                activeGallerySlot = 'a';
+              } else if (document.getElementById('night-gallery-slide-b').classList.contains('is-active')) {
+                activeGallerySlot = 'b';
+              }
+              const nextSlot = activeGallerySlot === 'a' ? 'b' : 'a';
+              const nextEl = document.getElementById(`night-gallery-slide-${nextSlot}`);
+              const prevEl = document.getElementById(`night-gallery-slide-${activeGallerySlot}`);
+
+              nextEl.innerHTML = displayPhotos.map(p => `
+                <div class="night-gallery-item">
+                  <img src="${escapeHtml(p.url)}" referrerpolicy="no-referrer" alt="">
+                </div>`).join('');
+              nextEl.classList.add('is-active');
+              prevEl.classList.remove('is-active');
+            } catch (err) {
+              console.warn(err.message);
+            }
+          }
+
+          async function startNightGallery() {
+            if (nightGalleryPhotos.length === 0) {
+              await refreshNightGalleryAlbum();
+            }
+            if (nightGalleryPhotos.length === 0) return;
+            document.body.classList.add('has-night-gallery');
+            await advanceNightGallery();
+            if (!nightGalleryTimer) {
+              const intervalSeconds = (window.electronAPI.config && window.electronAPI.config.nightGalleryIntervalSeconds) || 60;
+              nightGalleryTimer = setInterval(advanceNightGallery, Math.max(1, intervalSeconds) * 1000);
+            }
+          }
+
+          function stopNightGallery() {
+            if (nightGalleryTimer) {
+              clearInterval(nightGalleryTimer);
+              nightGalleryTimer = null;
+            }
+          }
+
+          function updateNightMode() {
+            const active = isNightModeNow();
+            if (active === lastNightModeState) return;
+            lastNightModeState = active;
+            document.body.classList.toggle('is-night-mode', active);
+            if (active) {
+              startNightGallery();
+            } else {
+              stopNightGallery();
+            }
+          }
+
           // Load weather, calendar, and background slideshow when ready
           loadWeather();
           loadCalendar();
           loadPhotosSlideshow();
+          updateNightMode();
           window.addEventListener('online', () => {
             loadWeather();
             loadCalendar();
             if (slideshowPhotos.length === 0) {
               loadPhotosSlideshow();
+            }
+            if (lastNightModeState && nightGalleryPhotos.length === 0) {
+              startNightGallery();
             }
           });
           setInterval(() => {
@@ -680,9 +913,12 @@
             loadCalendar();
           }, 15 * 60 * 1000);
 
-          // Update clock immediately and then every second
+          // Update clock and check night mode every second
           updateClock();
-          setInterval(updateClock, 1000);
+          setInterval(() => {
+            updateClock();
+            updateNightMode();
+          }, 1000);
         } catch (e) {
           console.error('Fatal error:', e);
           document.getElementById('weather-placeholder').innerHTML = `<div class="error">⚠️ App error</div>`;

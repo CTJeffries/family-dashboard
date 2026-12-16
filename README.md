@@ -9,6 +9,7 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 - **Responsive Portrait Layout**: Uses viewport-width (`1vw`) scaling so the UI scales cleanly from the 540×960 development window to a 4K portrait display.
 - **Google Photos Background Slideshow**: Cycles through photos from a shared Google Photos album link in `.env` (cropped to fit the window with a smooth crossfade, falling back to the local forest image).
 - **Calendar**: Two-week view (Monday–Sunday, this week and next) powered by local `.ics` files in `calendars/` and/or private iCal feed URLs in `.env`, refreshed every 15 minutes.
+- **Night Mode & Art Gallery**: Dims overall screen brightness between `NIGHT_MODE_START` and `NIGHT_MODE_END` (24-hour `HH:MM`) and optionally replaces the calendar with an art gallery slideshow from `NIGHT_GALLERY_ALBUM_URL` (displaying 1 landscape photo or 2 portrait photos side-by-side).
 
 ## Setup
 
@@ -29,7 +30,12 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
    CALENDAR_2=Work|https://calendar.google.com/calendar/ical/.../basic.ics
    # Optional: Google Photos shared album link & slideshow interval (seconds)
    GOOGLE_PHOTOS_ALBUM_URL=https://photos.app.goo.gl/...
-   PHOTO_INTERVAL_SECONDS=30
+   PHOTO_INTERVAL=30
+   # Optional: Night Mode (24h HH:MM) & Art Gallery album
+   NIGHT_MODE_START=21:00
+   NIGHT_MODE_END=07:00
+   NIGHT_GALLERY_ALBUM_URL=https://photos.app.goo.gl/...
+   NIGHT_GALLERY_INTERVAL=60
    ```
 
 3. Optional: Drop any `.ics` files into the `calendars/` directory (gitignored). Both local `.ics` files and `.env` iCal URLs are merged automatically with distinct colors.
