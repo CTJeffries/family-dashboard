@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const ical = require('node-ical');
 
+const FETCH_TIMEOUT_MS = 15000;
+
 const CALENDAR_COLORS = [
   '#4fc3f7', // sky blue
   '#81c784', // green
@@ -37,7 +39,7 @@ function getTwoWeekRange(referenceDate = new Date()) {
  * Parse a calendar entry from env like "Family|https://..." or "https://...".
  */
 function parseEnvCalendarEntry(rawEntry, fallbackName) {
-  const trimmed = rawEntry.trim();
+  const trimmed = String(rawEntry || '').trim();
   if (!trimmed) return null;
 
   const pipeIdx = trimmed.indexOf('|');
@@ -57,7 +59,7 @@ function getCalendarSources(calendarsDir) {
   const sources = [];
 
   // 1. Local .ics files in calendars/
-  if (fs.existsSync(calendarsDir)) {
+  if (calendarsDir && fs.existsSync(calendarsDir)) {
     const files = fs.readdirSync(calendarsDir)
       .filter(f => f.toLowerCase().endsWith('.ics'))
       .sort((a, b) => a.localeCompare(b));
@@ -105,7 +107,7 @@ function getCalendarSources(calendarsDir) {
 function extractEventsFromICS(parsedICS, source, start, end) {
   const events = [];
 
-  for (const item of Object.values(parsedICS)) {
+  for (const item of Object.values(parsedICS || {})) {
     if (!item || item.type !== 'VEVENT') continue;
 
     let occurrences = [];
@@ -121,14 +123,18 @@ function extractEventsFromICS(parsedICS, source, start, end) {
     }
 
     for (const occ of occurrences) {
-      if (!occ.start) continue;
+      if (!occ.start || Number.isNaN(occ.start.getTime())) continue;
+
       const isAllDay = Boolean(occ.isFullDay || item.datetype === 'date' || item.start?.dateOnly);
-      const occEnd = occ.end || occ.start;
+      const occEnd = occ.end && !Number.isNaN(occ.end.getTime()) ? occ.end : occ.start;
+      const startIso = occ.start.toISOString();
+
       events.push({
-        id: `${source.name}-${item.uid || item.summary || ''}-${occ.start.toISOString()}`,
+        id: `${source.name}-${item.uid || item.summary || ''}-${startIso}`,
         summary: item.summary || '(No title)',
-        start: occ.start.toISOString(),
+        start: startIso,
         end: occEnd.toISOString(),
+        startMs: occ.start.getTime(),
         isAllDay,
         calendarName: source.name,
         color: source.color
@@ -137,6 +143,19 @@ function extractEventsFromICS(parsedICS, source, start, end) {
   }
 
   return events;
+}
+
+/**
+ * Fetch and parse a remote iCal URL with a timeout guard.
+ */
+async function fetchRemoteICS(url) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await ical.async.fromURL(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 /**
@@ -150,28 +169,29 @@ async function loadCalendarEvents(calendarsDir) {
     sources.map(async (source) => {
       const parsed = source.type === 'file'
         ? await ical.async.parseFile(source.target)
-        : await ical.async.fromURL(source.target);
+        : await fetchRemoteICS(source.target);
       return extractEventsFromICS(parsed, source, start, end);
     })
   );
 
-  const events = [];
+  const rawEvents = [];
   const sourceStatus = sources.map((source, idx) => {
     const res = results[idx];
     if (res.status === 'fulfilled') {
-      events.push(...res.value);
+      rawEvents.push(...res.value);
       return { name: source.name, color: source.color, type: source.type, ok: true };
     }
     console.error(`Failed to load calendar "${source.name}":`, res.reason);
     return { name: source.name, color: source.color, type: source.type, ok: false };
   });
 
-  events.sort((a, b) => {
+  rawEvents.sort((a, b) => {
     if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
-    const timeDiff = new Date(a.start) - new Date(b.start);
-    if (timeDiff !== 0) return timeDiff;
+    if (a.startMs !== b.startMs) return a.startMs - b.startMs;
     return a.summary.localeCompare(b.summary);
   });
+
+  const events = rawEvents.map(({ startMs: _startMs, ...event }) => event);
 
   return {
     rangeStart: start.toISOString(),
@@ -183,6 +203,7 @@ async function loadCalendarEvents(calendarsDir) {
 
 module.exports = {
   getTwoWeekRange,
+  parseEnvCalendarEntry,
   getCalendarSources,
   extractEventsFromICS,
   loadCalendarEvents

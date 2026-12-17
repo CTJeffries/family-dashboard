@@ -1,51 +1,85 @@
 const fs = require('fs');
 const path = require('path');
 
-// Load .env variables if present
-const envPath = path.join(__dirname, '.env');
-if (fs.existsSync(envPath)) {
-  const env = fs.readFileSync(envPath, 'utf8').split('\n');
-  env.forEach(line => {
+/**
+ * Load key=value pairs from a .env file into process.env without
+ * overwriting variables already provided by the parent environment.
+ */
+function loadEnvFile(envPath) {
+  if (!fs.existsSync(envPath)) return;
+
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) return;
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
     const eqIndex = trimmed.indexOf('=');
-    if (eqIndex > 0) {
-      const key = trimmed.slice(0, eqIndex).trim();
-      const value = trimmed.slice(eqIndex + 1).trim();
-      if (key && value) process.env[key] = value;
+    if (eqIndex <= 0) continue;
+
+    const key = trimmed.slice(0, eqIndex).trim();
+    let value = trimmed.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
     }
-  });
+
+    if (key && value && process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
 }
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+loadEnvFile(path.join(__dirname, '.env'));
+
+const { app, BrowserWindow, ipcMain, powerSaveBlocker } = require('electron');
 const { loadCalendarEvents } = require('./calendar');
-const { fetchGooglePhotosAlbum, normalizePhotoUrls } = require('./photos');
+const {
+  GOOGLE_PHOTOS_PW_PATTERN,
+  fetchGooglePhotosAlbum,
+  normalizePhotoUrls
+} = require('./photos');
+
+const SCRAPER_LOAD_TIMEOUT_MS = 30000;
+const SCRAPER_SCROLL_DEADLINE_MS = 60000;
 
 const isDevFlag = process.argv.includes('--dev') || process.env.DEV === 'true';
-const isKiosk = !isDevFlag && (app.isPackaged || process.argv.includes('--kiosk') || process.env.KIOSK === 'true');
+const isKiosk = !isDevFlag && (
+  app.isPackaged ||
+  process.argv.includes('--kiosk') ||
+  process.env.KIOSK === 'true'
+);
 
-let windows = [];
+let mainWindow = null;
+let powerSaveBlockerId = null;
 
 function createWindow() {
-  const window = new BrowserWindow({
-    ...(isKiosk
-      ? {
-          fullscreen: true,
-          kiosk: true,
-          frame: false,
-          autoHideMenuBar: true,
-          alwaysOnTop: false
-        }
-      : {
-          width: 540,
-          height: 960,
-          x: 100,
-          y: 50,
-          fullscreen: false,
-          frame: true,
-          autoHideMenuBar: false,
-          alwaysOnTop: true
-        }),
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return mainWindow;
+  }
+
+  const windowOptions = isKiosk
+    ? {
+        fullscreen: true,
+        kiosk: true,
+        frame: false,
+        autoHideMenuBar: true,
+        alwaysOnTop: false
+      }
+    : {
+        width: 540,
+        height: 960,
+        x: 100,
+        y: 50,
+        fullscreen: false,
+        frame: true,
+        autoHideMenuBar: false,
+        alwaysOnTop: true
+      };
+
+  const win = new BrowserWindow({
+    ...windowOptions,
     backgroundColor: '#1a1a2e',
     minimizable: !isKiosk,
     maximizable: !isKiosk,
@@ -59,14 +93,40 @@ function createWindow() {
     }
   });
 
-  if (!isKiosk) {
-    window.webContents.openDevTools({ mode: 'detach' });
-  }
-  window.loadFile(path.join(__dirname, 'index.html'));
-  window.on('closed', () => {
-    windows = windows.filter(w => w !== window);
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error(`Failed to load ${validatedURL} (${errorCode}): ${errorDescription}`);
   });
-  windows.push(window);
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('Renderer process exited unexpectedly:', details);
+  });
+
+  if (!isKiosk) {
+    win.webContents.openDevTools({ mode: 'detach' });
+  }
+
+  win.loadFile(path.join(__dirname, 'index.html'));
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+  });
+
+  mainWindow = win;
+  return win;
+}
+
+function loadURLWithTimeout(win, url, timeoutMs) {
+  let timeoutId;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new Error(`Timed out loading album URL after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  return Promise.race([win.loadURL(url), timeoutPromise]).finally(() => {
+    clearTimeout(timeoutId);
+  });
 }
 
 /**
@@ -85,19 +145,23 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
   });
 
   try {
-    await scraperWindow.loadURL(albumUrl);
+    await loadURLWithTimeout(scraperWindow, albumUrl, SCRAPER_LOAD_TIMEOUT_MS);
 
     const collected = await scraperWindow.webContents.executeJavaScript(`
       (async () => {
+        const pwGlobalRegex = new RegExp(${JSON.stringify(GOOGLE_PHOTOS_PW_PATTERN)}, 'g');
+        const pwSingleRegex = new RegExp(${JSON.stringify(GOOGLE_PHOTOS_PW_PATTERN)});
         const seen = new Set();
+
         const collect = () => {
-          const htmlMatches = document.documentElement.innerHTML.match(/https:\\/\\/lh3\\.googleusercontent\\.com\\/pw\\/[A-Za-z0-9_-]+/g) || [];
+          const htmlMatches = document.documentElement.innerHTML.match(pwGlobalRegex) || [];
           for (const u of htmlMatches) seen.add(u);
           for (const img of document.images) {
-            const m = (img.src || '').match(/https:\\/\\/lh3\\.googleusercontent\\.com\\/pw\\/[A-Za-z0-9_-]+/);
+            const m = (img.src || '').match(pwSingleRegex);
             if (m) seen.add(m[0]);
           }
         };
+
         const getScroller = () => {
           const candidates = [...document.querySelectorAll('*')].filter(el => {
             if (el.scrollHeight <= el.clientHeight + 100) return false;
@@ -110,7 +174,7 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
 
         collect();
         let atBottomRounds = 0;
-        const deadline = Date.now() + 60000;
+        const deadline = Date.now() + ${SCRAPER_SCROLL_DEADLINE_MS};
 
         while (Date.now() < deadline && atBottomRounds < 4) {
           const scroller = getScroller();
@@ -131,11 +195,7 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
       })();
     `);
 
-    const merged = Array.from(new Set([
-      ...initialPhotos,
-      ...normalizePhotoUrls(collected)
-    ]));
-    return merged;
+    return normalizePhotoUrls([...initialPhotos, ...collected]);
   } finally {
     if (!scraperWindow.isDestroyed()) {
       scraperWindow.destroy();
@@ -156,6 +216,10 @@ async function loadFullPhotosAlbum(albumUrl) {
 }
 
 app.whenReady().then(() => {
+  if (isKiosk) {
+    powerSaveBlockerId = powerSaveBlocker.start('prevent-display-sleep');
+  }
+
   ipcMain.handle('calendar:get-events', () => {
     return loadCalendarEvents(path.join(__dirname, 'calendars'));
   });
@@ -165,7 +229,15 @@ app.whenReady().then(() => {
   ipcMain.handle('photos:get-night-gallery', () => {
     return loadFullPhotosAlbum(process.env.NIGHT_GALLERY_ALBUM_URL);
   });
+
   createWindow();
+});
+
+app.on('will-quit', () => {
+  if (powerSaveBlockerId !== null && powerSaveBlocker.isStarted(powerSaveBlockerId)) {
+    powerSaveBlocker.stop(powerSaveBlockerId);
+    powerSaveBlockerId = null;
+  }
 });
 
 app.on('window-all-closed', () => {
@@ -175,7 +247,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
-  if (windows.length === 0) {
+  if (!mainWindow) {
     createWindow();
   }
 });

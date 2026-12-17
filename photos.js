@@ -1,11 +1,27 @@
 const DEFAULT_TIMEOUT_MS = 10000;
+const GOOGLE_PHOTOS_PW_PATTERN = 'https:\\/\\/lh3\\.googleusercontent\\.com\\/pw\\/[A-Za-z0-9_-]+';
+const GOOGLE_PHOTOS_PW_REGEX = new RegExp(GOOGLE_PHOTOS_PW_PATTERN, 'g');
+const GOOGLE_PHOTOS_FALLBACK_REGEX = /https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]{35,}/g;
+const PHOTO_SIZE_SUFFIX = '=s3840';
 
 /**
- * Normalize raw Google Photos base URLs into deduplicated high-res (=s3840) URLs.
+ * Normalize raw Google Photos base URLs into deduplicated high-res URLs.
  */
 function normalizePhotoUrls(rawUrls) {
-  const unique = Array.from(new Set(rawUrls));
-  return unique.map(url => `${url}=s3840`);
+  if (!Array.isArray(rawUrls)) return [];
+
+  const seen = new Set();
+  const normalized = [];
+
+  for (const raw of rawUrls) {
+    if (typeof raw !== 'string') continue;
+    const base = raw.trim().replace(/=[^/?#]*$/, '');
+    if (!base || seen.has(base)) continue;
+    seen.add(base);
+    normalized.push(`${base}${PHOTO_SIZE_SUFFIX}`);
+  }
+
+  return normalized;
 }
 
 /**
@@ -13,10 +29,12 @@ function normalizePhotoUrls(rawUrls) {
  * Strips any existing size suffix and requests high-res images suitable for 4K.
  */
 function extractPhotoUrlsFromHtml(html) {
-  const pwMatches = html.match(/https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]+/g) || [];
+  if (typeof html !== 'string' || !html) return [];
+
+  const pwMatches = html.match(GOOGLE_PHOTOS_PW_REGEX) || [];
   const rawMatches = pwMatches.length > 0
     ? pwMatches
-    : (html.match(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]{35,}/g) || []);
+    : (html.match(GOOGLE_PHOTOS_FALLBACK_REGEX) || []);
 
   return normalizePhotoUrls(rawMatches);
 }
@@ -25,6 +43,8 @@ function extractPhotoUrlsFromHtml(html) {
  * Check whether the shared album's initial ds:1 payload contains a pagination token.
  */
 function hasMorePagesInHtml(html) {
+  if (typeof html !== 'string') return false;
+
   const match = html.match(/AF_initDataCallback\(\{key:\s*'ds:1'[\s\S]*?data:([\s\S]*?),\s*sideChannel:/);
   if (!match) return false;
   try {
@@ -46,7 +66,7 @@ async function fetchGooglePhotosAlbum(albumUrl) {
   }
 
   if (!/^https?:\/\//i.test(trimmed)) {
-    throw new Error('GOOGLE_PHOTOS_ALBUM_URL must be an http(s) URL');
+    throw new Error('Album URL must be an http(s) URL');
   }
 
   const controller = new AbortController();
@@ -76,6 +96,7 @@ async function fetchGooglePhotosAlbum(albumUrl) {
 }
 
 module.exports = {
+  GOOGLE_PHOTOS_PW_PATTERN,
   normalizePhotoUrls,
   extractPhotoUrlsFromHtml,
   hasMorePagesInHtml,

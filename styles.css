@@ -1,0 +1,442 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  /* Scale proportionally with the overall window size (9:16 reference), so the
+     UI fits both a 4K portrait TV (2160x3840) and any smaller debug window. */
+  --u: min(1vw, calc(1vh * 9 / 16));
+  --gap: calc(var(--u) * 1.5);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #111;
+  color: #fff;
+  text-shadow: 0 calc(var(--u) * 0.1) calc(var(--u) * 0.6) rgba(0, 0, 0, 0.6);
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+/* Background slideshow */
+.bg-slideshow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.bg-slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.bg-slide.is-active {
+  opacity: 1;
+}
+
+.bg-slide-blur,
+.bg-slide-main {
+  position: absolute;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.bg-slide-blur {
+  inset: -4%;
+  background-size: cover;
+  filter: blur(calc(var(--u) * 2.5)) brightness(0.72);
+  opacity: 0;
+}
+
+.bg-slide-main {
+  inset: 0;
+  background-size: cover;
+}
+
+.bg-slide.is-landscape .bg-slide-blur {
+  opacity: 1;
+}
+
+.bg-slide.is-landscape .bg-slide-main {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 34%;
+  background-size: cover;
+}
+
+/* Main layout grid */
+.app-container {
+  position: relative;
+  z-index: 1;
+  height: 100vh;
+  width: 100vw;
+  padding: var(--gap);
+  display: grid;
+  /* 16% header / 33.33% open (background shows) / 16.67% (1/6) forecast / 34% calendar
+     (fr units absorb the gaps) */
+  grid-template-rows: 16fr 33.33fr 16.67fr 34fr;
+  gap: var(--gap);
+}
+
+.app-container > * {
+  min-height: 0;
+  min-width: 0;
+}
+
+/* Optional fade transitions (enabled via FADE_TRANSITIONS=true) */
+body.fade-transitions .bg-slideshow,
+body.fade-transitions .app-container {
+  transition: filter 1.5s ease;
+}
+
+body.fade-transitions .bg-slide,
+body.fade-transitions .night-gallery-slide {
+  transition: opacity 1.5s ease-in-out;
+}
+
+/* Night mode */
+body.is-night-mode .bg-slideshow,
+body.is-night-mode .app-container {
+  filter: brightness(0.45);
+}
+
+/* Night mode art gallery (replaces calendar when active) */
+.night-gallery-section {
+  grid-row: 4;
+  position: relative;
+  display: none;
+  border-radius: calc(var(--u) * 3);
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(calc(var(--u) * 0.8));
+  overflow: hidden;
+}
+
+body.is-night-mode.has-night-gallery .calendar-section {
+  display: none;
+}
+
+body.is-night-mode.has-night-gallery .night-gallery-section {
+  display: block;
+}
+
+.night-gallery-slide {
+  position: absolute;
+  inset: calc(var(--u) * 1.5);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 1.5);
+  opacity: 0;
+}
+
+.night-gallery-slide.is-active {
+  opacity: 1;
+}
+
+.night-gallery-item {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.night-gallery-item img {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: calc(var(--u) * 1.5);
+  filter: drop-shadow(0 calc(var(--u) * 0.5) calc(var(--u) * 1.5) rgba(0, 0, 0, 0.65));
+}
+
+/* Header: clock & current weather */
+.header-section {
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+}
+
+.clock-section,
+.today-weather-section,
+.calendar-section,
+.forecast-container-wrapper {
+  background: transparent;
+  border-radius: calc(var(--u) * 3);
+  padding: calc(var(--u) * 3);
+  overflow: hidden;
+}
+
+.clock-section,
+.today-weather-section {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.clock {
+  font-size: calc(var(--u) * 14);
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.date-line {
+  font-size: calc(var(--u) * 2.6);
+  font-weight: 300;
+  color: #fff;
+  margin-top: calc(var(--u) * 1);
+  text-align: center;
+}
+
+.today-weather {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 0.4);
+}
+
+.today-icon {
+  font-size: calc(var(--u) * 12.5);
+  line-height: 1;
+}
+
+.today-temp {
+  font-size: calc(var(--u) * 7.5);
+  font-weight: 200;
+  line-height: 1;
+}
+
+.today-range {
+  font-size: calc(var(--u) * 2.4);
+  font-weight: 300;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+/* Forecast: one row of 5 day columns, in 1/6 of the screen height */
+.forecast-container-wrapper {
+  grid-row: 3;
+  padding: calc(var(--u) * 1.5);
+  display: flex;
+  flex-direction: row;
+  gap: calc(var(--u) * 1);
+}
+
+.forecast-day {
+  flex: 1;
+  min-height: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: calc(var(--u) * 1);
+  text-align: center;
+}
+
+.day-name {
+  font-size: calc(var(--u) * 3.4);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.forecast-icon {
+  font-size: calc(var(--u) * 6.5);
+  line-height: 1;
+  text-align: center;
+}
+
+.day-temp {
+  font-size: calc(var(--u) * 2.8);
+  font-weight: 300;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.day-temp .low {
+  opacity: 0.7;
+}
+
+/* Two-week calendar (Monday-Sunday) */
+.calendar-section {
+  grid-row: 4;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.7);
+  padding: calc(var(--u) * 1.2);
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(calc(var(--u) * 0.8));
+}
+
+.calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--u) * 1);
+  flex-shrink: 0;
+}
+
+.calendar-title {
+  font-size: calc(var(--u) * 2.6);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(var(--u) * 1.2);
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.5);
+  font-size: calc(var(--u) * 1.8);
+  font-weight: 300;
+  opacity: 0.9;
+}
+
+.legend-dot {
+  width: calc(var(--u) * 1);
+  height: calc(var(--u) * 1);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.6);
+  flex-shrink: 0;
+}
+
+.weekday-label {
+  font-size: calc(var(--u) * 1.8);
+  font-weight: 500;
+  text-align: center;
+  opacity: 0.75;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.calendar-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.6);
+}
+
+.calendar-day {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.35);
+  padding: calc(var(--u) * 0.6);
+  border-radius: calc(var(--u) * 1.2);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.calendar-day.is-today {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.15) rgba(255, 255, 255, 0.55);
+}
+
+.calendar-day.is-past {
+  opacity: 0.65;
+}
+
+.calendar-day-number {
+  font-size: calc(var(--u) * 2.1);
+  font-weight: 500;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+.calendar-day.is-today .calendar-day-number {
+  font-weight: 700;
+}
+
+.calendar-events {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.35);
+  overflow: hidden;
+}
+
+.calendar-event {
+  font-size: calc(var(--u) * 1.45);
+  line-height: 1.15;
+  padding: calc(var(--u) * 0.2) calc(var(--u) * 0.4);
+  border-radius: calc(var(--u) * 0.45);
+  background: rgba(0, 0, 0, 0.35);
+  border-left: calc(var(--u) * 0.35) solid #4fc3f7;
+  white-space: normal;
+  overflow-wrap: break-word;
+  flex-shrink: 0;
+}
+
+.calendar-event.is-all-day {
+  background: rgba(255, 255, 255, 0.16);
+  font-weight: 500;
+}
+
+.calendar-event-time {
+  opacity: 0.82;
+  margin-right: calc(var(--u) * 0.35);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.calendar-more {
+  font-size: calc(var(--u) * 1.35);
+  opacity: 0.8;
+  padding-left: calc(var(--u) * 0.3);
+  flex-shrink: 0;
+}
+
+.calendar-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--u) * 2.1);
+  opacity: 0.75;
+  text-align: center;
+}
+
+/* Status messages */
+.loading,
+.error {
+  font-size: calc(var(--u) * 2.5);
+  color: #666;
+  font-style: italic;
+  text-align: center;
+}
+
+.error {
+  color: #d9534f;
+  font-weight: 500;
+}
