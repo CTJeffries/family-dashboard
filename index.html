@@ -29,14 +29,12 @@
       inset: 0;
       z-index: 0;
       overflow: hidden;
-      transition: filter 1.5s ease;
     }
 
     .bg-slide {
       position: absolute;
       inset: 0;
       opacity: 0;
-      transition: opacity 1.5s ease-in-out;
       overflow: hidden;
     }
 
@@ -86,7 +84,16 @@
          (fr units absorb the gaps) */
       grid-template-rows: 16fr 33.33fr 16.67fr 34fr;
       gap: var(--gap);
+    }
+
+    body.fade-transitions .bg-slideshow,
+    body.fade-transitions .app-container {
       transition: filter 1.5s ease;
+    }
+
+    body.fade-transitions .bg-slide,
+    body.fade-transitions .night-gallery-slide {
+      transition: opacity 1.5s ease-in-out;
     }
 
     body.is-night-mode .bg-slideshow,
@@ -122,7 +129,6 @@
       justify-content: center;
       gap: calc(var(--u) * 1.5);
       opacity: 0;
-      transition: opacity 1.5s ease-in-out;
     }
 
     .night-gallery-slide.is-active {
@@ -894,6 +900,9 @@
           }
 
           // Load weather, calendar, and background slideshow when ready
+          if (window.electronAPI.config && window.electronAPI.config.fadeTransitions) {
+            document.body.classList.add('fade-transitions');
+          }
           loadWeather();
           loadCalendar();
           loadPhotosSlideshow();

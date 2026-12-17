@@ -36,6 +36,8 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
    NIGHT_MODE_END=07:00
    NIGHT_GALLERY_ALBUM_URL=https://photos.app.goo.gl/...
    NIGHT_GALLERY_INTERVAL=60
+   # Optional: Enable 1.5s fade transitions (defaults to false)
+   FADE_TRANSITIONS=false
    ```
 
 3. Optional: Drop any `.ics` files into the `calendars/` directory (gitignored). Both local `.ics` files and `.env` iCal URLs are merged automatically with distinct colors.
