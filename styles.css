@@ -184,45 +184,61 @@ body.is-night-mode.has-night-gallery .night-gallery-section {
 .today-weather-section {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: center;
+  justify-content: flex-start;
+  padding: calc(var(--u) * 1) calc(var(--u) * 1.5);
+}
+
+.clock-section {
+  align-items: flex-start;
+}
+
+.today-weather-section {
+  align-items: flex-end;
 }
 
 .clock {
-  font-size: calc(var(--u) * 14);
-  font-weight: 200;
-  line-height: 1;
+  font-size: calc(var(--u) * 17);
+  font-weight: 500;
+  line-height: 0.95;
   letter-spacing: -0.02em;
 }
 
 .date-line {
-  font-size: calc(var(--u) * 2.6);
+  font-size: calc(var(--u) * 3.4);
   font-weight: 300;
   color: #fff;
-  margin-top: calc(var(--u) * 1);
-  text-align: center;
+  margin-top: calc(var(--u) * 0.6);
+  text-align: left;
 }
 
 .today-weather {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: calc(var(--u) * 0.4);
+  gap: calc(var(--u) * 0.6);
+}
+
+.today-main {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: calc(var(--u) * 1.5);
 }
 
 .today-icon {
-  font-size: calc(var(--u) * 12.5);
+  font-size: calc(var(--u) * 14);
   line-height: 1;
 }
 
 .today-temp {
-  font-size: calc(var(--u) * 7.5);
+  font-size: calc(var(--u) * 13);
   font-weight: 200;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .today-range {
-  font-size: calc(var(--u) * 2.4);
+  font-size: calc(var(--u) * 4);
   font-weight: 300;
   line-height: 1;
   opacity: 0.85;
@@ -231,7 +247,7 @@ body.is-night-mode.has-night-gallery .night-gallery-section {
 /* Forecast: one row of 5 day columns, in 1/6 of the screen height */
 .forecast-container-wrapper {
   grid-row: 3;
-  padding: calc(var(--u) * 1.5);
+  padding: calc(var(--u) * 1.5) calc(var(--u) * 1.5) calc(var(--u) * 0.2);
   display: flex;
   flex-direction: row;
   gap: calc(var(--u) * 1);
@@ -243,26 +259,26 @@ body.is-night-mode.has-night-gallery .night-gallery-section {
   background: transparent;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-end;
   align-items: center;
   gap: calc(var(--u) * 1);
   text-align: center;
 }
 
 .day-name {
-  font-size: calc(var(--u) * 3.4);
+  font-size: calc(var(--u) * 4);
   font-weight: 400;
   line-height: 1;
 }
 
 .forecast-icon {
-  font-size: calc(var(--u) * 6.5);
+  font-size: calc(var(--u) * 7.8);
   line-height: 1;
   text-align: center;
 }
 
 .day-temp {
-  font-size: calc(var(--u) * 2.8);
+  font-size: calc(var(--u) * 3.4);
   font-weight: 300;
   line-height: 1;
   white-space: nowrap;
@@ -387,9 +403,9 @@ body.is-night-mode.has-night-gallery .night-gallery-section {
 }
 
 .calendar-event {
-  font-size: calc(var(--u) * 1.45);
+  font-size: calc(var(--u) * 1.75);
   line-height: 1.15;
-  padding: calc(var(--u) * 0.2) calc(var(--u) * 0.4);
+  padding: calc(var(--u) * 0.25) calc(var(--u) * 0.45);
   border-radius: calc(var(--u) * 0.45);
   background: rgba(0, 0, 0, 0.35);
   border-left: calc(var(--u) * 0.35) solid #4fc3f7;
@@ -411,7 +427,7 @@ body.is-night-mode.has-night-gallery .night-gallery-section {
 }
 
 .calendar-more {
-  font-size: calc(var(--u) * 1.35);
+  font-size: calc(var(--u) * 1.5);
   opacity: 0.8;
   padding-left: calc(var(--u) * 0.3);
   flex-shrink: 0;

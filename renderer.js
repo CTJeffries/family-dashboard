@@ -131,8 +131,10 @@
 
       weatherPlaceholder.innerHTML = `
         <div class="today-weather">
-          <div class="today-icon">${icon}</div>
-          <div class="today-temp">${tempF}°F</div>
+          <div class="today-main">
+            <div class="today-temp">${tempF}°</div>
+            <div class="today-icon">${icon}</div>
+          </div>
           <div class="today-range">H ${todayHigh}° / L ${todayLow}°</div>
         </div>`;
 
