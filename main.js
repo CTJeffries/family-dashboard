@@ -25,6 +25,11 @@ if (process.argv.includes('--night-mode')) {
   process.env.FORCE_NIGHT_MODE = 'true';
 }
 
+const weatherEffectArg = process.argv.find(arg => arg.startsWith('--weather-effect='));
+if (weatherEffectArg) {
+  process.env.FORCE_WEATHER_EFFECT = weatherEffectArg.slice('--weather-effect='.length);
+}
+
 let mainWindow = null;
 let powerSaveBlockerId = null;
 

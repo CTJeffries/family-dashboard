@@ -54,6 +54,7 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 - `npm run start:windowed` — Launch in debug mode with Electron debug logging enabled.
 - `npm run build` — Package an unpacked build into `dist/` using `electron-builder --dir` (packaged builds default to kiosk mode; pass `--dev` to force debug window).
 - Pass `--night-mode` (e.g. `npm start -- --night-mode`) or set `FORCE_NIGHT_MODE=true` to force Night Mode on startup for testing.
+- Pass `--weather-effect=rain`, `--weather-effect=snow`, or `--weather-effect=fog` (e.g. `npm start -- --weather-effect=snow`) or set `FORCE_WEATHER_EFFECT` to preview ambient weather effects. Lightweight mode (fewer particles, static mist for fog) is enabled by default (`WEATHER_EFFECTS_LIGHTWEIGHT=true`); set `WEATHER_EFFECTS=false` in `.env` to disable effects completely.
 
 ## Requirements
 

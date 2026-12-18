@@ -9,7 +9,8 @@ function loadPreloadWithEnv(envOverrides) {
   const keys = [
     'LATITUDE', 'LONGITUDE', 'PHOTO_INTERVAL', 'PHOTO_INTERVAL_SECONDS',
     'NIGHT_MODE_START', 'NIGHT_MODE_END', 'NIGHT_GALLERY_INTERVAL',
-    'NIGHT_GALLERY_INTERVAL_SECONDS', 'FADE_TRANSITIONS', 'FORCE_NIGHT_MODE'
+    'NIGHT_GALLERY_INTERVAL_SECONDS', 'FADE_TRANSITIONS', 'FORCE_NIGHT_MODE',
+    'WEATHER_EFFECTS', 'WEATHER_EFFECTS_LIGHTWEIGHT', 'FORCE_WEATHER_EFFECT'
   ];
 
   for (const key of keys) {
@@ -78,7 +79,10 @@ test('preload exposes defaults when env vars are missing or invalid', async () =
     nightModeEnd: '',
     nightGalleryIntervalSeconds: 60,
     fadeTransitions: false,
-    forceNightMode: false
+    forceNightMode: false,
+    weatherEffects: true,
+    weatherEffectsLightweight: true,
+    forceWeatherEffect: ''
   });
 
   await exposedApi.getCalendarEvents();
@@ -100,7 +104,10 @@ test('preload parses valid config values and boolean flags', () => {
     NIGHT_MODE_END: '07:00',
     NIGHT_GALLERY_INTERVAL: '90',
     FADE_TRANSITIONS: 'TRUE',
-    FORCE_NIGHT_MODE: 'true'
+    FORCE_NIGHT_MODE: 'true',
+    WEATHER_EFFECTS: 'false',
+    WEATHER_EFFECTS_LIGHTWEIGHT: 'false',
+    FORCE_WEATHER_EFFECT: ' Fog '
   });
 
   assert.deepEqual(exposedApi.config, {
@@ -111,6 +118,9 @@ test('preload parses valid config values and boolean flags', () => {
     nightModeEnd: '07:00',
     nightGalleryIntervalSeconds: 90,
     fadeTransitions: true,
-    forceNightMode: true
+    forceNightMode: true,
+    weatherEffects: false,
+    weatherEffectsLightweight: false,
+    forceWeatherEffect: 'fog'
   });
 });

@@ -7,6 +7,8 @@ const {
   shuffleArray,
   getWeatherIconKey,
   getWeatherIcon,
+  getWeatherEffect,
+  resolveWeatherEffect,
   parseTimeToMinutes,
   isNightModeNow,
   formatEventTime,
@@ -52,6 +54,23 @@ test('getWeatherIcon maps day, night clear, WMO codes, and unknown fallback to i
   for (const key of Object.values(WMO_ICON_KEYS)) {
     assert.ok(WEATHER_SVGS[key], `Missing SVG for weather key: ${key}`);
   }
+});
+
+test('getWeatherEffect and resolveWeatherEffect map rain, snow, fog, overrides, and toggle', () => {
+  assert.equal(getWeatherEffect(0), 'none');
+  assert.equal(getWeatherEffect(3), 'none');
+  assert.equal(getWeatherEffect(45), 'fog');
+  assert.equal(getWeatherEffect(48), 'fog');
+  assert.equal(getWeatherEffect(51), 'rain');
+  assert.equal(getWeatherEffect(63), 'rain');
+  assert.equal(getWeatherEffect(95), 'rain');
+  assert.equal(getWeatherEffect(71), 'snow');
+  assert.equal(getWeatherEffect(86), 'snow');
+
+  assert.equal(resolveWeatherEffect(61, { weatherEffects: true }), 'rain');
+  assert.equal(resolveWeatherEffect(61, { weatherEffects: false }), 'none');
+  assert.equal(resolveWeatherEffect(0, { weatherEffects: false, forceWeatherEffect: 'SNOW' }), 'snow');
+  assert.equal(resolveWeatherEffect(71, { weatherEffects: true, forceWeatherEffect: 'invalid' }), 'snow');
 });
 
 test('parseTimeToMinutes parses valid 24h times and rejects invalid input', () => {

@@ -131,6 +131,8 @@
     return copy;
   }
 
+  const VALID_WEATHER_EFFECTS = new Set(['rain', 'snow', 'fog']);
+
   function getWeatherIconKey(wmoCode, isDay = true) {
     if (!isDay && (wmoCode === 0 || wmoCode === 1)) {
       return 'clear-night';
@@ -140,6 +142,37 @@
 
   function getWeatherIcon(wmoCode, isDay = true) {
     return WEATHER_SVGS[getWeatherIconKey(wmoCode, isDay)];
+  }
+
+  function getWeatherEffect(wmoCode) {
+    if (wmoCode === 45 || wmoCode === 48) return 'fog';
+    if (
+      wmoCode === 71 || wmoCode === 73 || wmoCode === 75 || wmoCode === 77 ||
+      wmoCode === 85 || wmoCode === 86
+    ) {
+      return 'snow';
+    }
+    if (
+      wmoCode === 51 || wmoCode === 53 || wmoCode === 55 || wmoCode === 56 || wmoCode === 57 ||
+      wmoCode === 61 || wmoCode === 63 || wmoCode === 65 || wmoCode === 66 || wmoCode === 67 ||
+      wmoCode === 80 || wmoCode === 81 || wmoCode === 82 ||
+      wmoCode === 95 || wmoCode === 96 || wmoCode === 99
+    ) {
+      return 'rain';
+    }
+    return 'none';
+  }
+
+  function resolveWeatherEffect(wmoCode, config) {
+    const cfg = config || {};
+    const forced = String(cfg.forceWeatherEffect || '').trim().toLowerCase();
+    if (VALID_WEATHER_EFFECTS.has(forced)) {
+      return forced;
+    }
+    if (cfg.weatherEffects === false) {
+      return 'none';
+    }
+    return getWeatherEffect(wmoCode);
   }
 
   function parseTimeToMinutes(timeStr) {
@@ -304,6 +337,8 @@
     shuffleArray,
     getWeatherIconKey,
     getWeatherIcon,
+    getWeatherEffect,
+    resolveWeatherEffect,
     parseTimeToMinutes,
     isNightModeNow,
     formatEventTime,

@@ -6,8 +6,14 @@ function parsePositiveInt(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function parseBoolean(value) {
-  return String(value || '').trim().toLowerCase() === 'true';
+function parseBoolean(value, fallback = false) {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return fallback;
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -26,8 +32,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       process.env.NIGHT_GALLERY_INTERVAL || process.env.NIGHT_GALLERY_INTERVAL_SECONDS,
       60
     ),
-    fadeTransitions: parseBoolean(process.env.FADE_TRANSITIONS),
-    forceNightMode: parseBoolean(process.env.FORCE_NIGHT_MODE)
+    fadeTransitions: parseBoolean(process.env.FADE_TRANSITIONS, false),
+    forceNightMode: parseBoolean(process.env.FORCE_NIGHT_MODE, false),
+    weatherEffects: parseBoolean(process.env.WEATHER_EFFECTS, true),
+    weatherEffectsLightweight: parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, true),
+    forceWeatherEffect: String(process.env.FORCE_WEATHER_EFFECT || '').trim().toLowerCase()
   },
   getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events'),
   getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album'),

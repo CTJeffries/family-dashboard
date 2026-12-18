@@ -71,10 +71,139 @@ body {
   background-size: cover;
 }
 
+/* Ambient weather effects overlay (rain, snow, fog) */
+.weather-effects {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.rain-drop {
+  position: absolute;
+  top: 0;
+  width: max(1px, calc(var(--u) * 0.16));
+  border-radius: 999px;
+  background: linear-gradient(
+    to bottom,
+    rgba(210, 238, 255, 0) 0%,
+    rgba(210, 238, 255, 0.55) 65%,
+    rgba(255, 255, 255, 0.85) 100%
+  );
+  will-change: transform;
+  animation: weather-rain-fall linear infinite;
+}
+
+@keyframes weather-rain-fall {
+  0% {
+    transform: translate3d(0, -14vh, 0) rotate(10deg);
+  }
+  100% {
+    transform: translate3d(-8vw, 114vh, 0) rotate(10deg);
+  }
+}
+
+.snow-flake {
+  position: absolute;
+  top: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(225, 245, 254, 0.55) 55%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  will-change: transform;
+  animation: weather-snow-fall linear infinite;
+}
+
+@keyframes weather-snow-fall {
+  0% {
+    transform: translate3d(0, -6vh, 0);
+  }
+  50% {
+    transform: translate3d(var(--drift, 3vw), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+.fog-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(220, 230, 238, 0.14) 0%,
+    rgba(210, 222, 232, 0.24) 50%,
+    rgba(200, 214, 225, 0.18) 100%
+  );
+}
+
+.fog-layer {
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  background-repeat: no-repeat;
+  will-change: transform;
+  animation: weather-fog-drift ease-in-out infinite alternate;
+}
+
+.fog-layer-1 {
+  top: 4%;
+  height: 44%;
+  background-image:
+    radial-gradient(ellipse 36% 45% at 25% 50%, rgba(235, 242, 248, 0.32), transparent 72%),
+    radial-gradient(ellipse 40% 48% at 72% 45%, rgba(225, 235, 244, 0.28), transparent 74%);
+  animation-duration: 32s;
+}
+
+.fog-layer-2 {
+  top: 30%;
+  height: 46%;
+  background-image:
+    radial-gradient(ellipse 42% 46% at 38% 55%, rgba(230, 239, 246, 0.3), transparent 72%),
+    radial-gradient(ellipse 38% 44% at 82% 50%, rgba(220, 232, 242, 0.26), transparent 74%);
+  animation-duration: 44s;
+  animation-direction: alternate-reverse;
+}
+
+.fog-layer-3 {
+  top: 56%;
+  height: 44%;
+  background-image:
+    radial-gradient(ellipse 45% 48% at 22% 52%, rgba(225, 236, 245, 0.26), transparent 74%),
+    radial-gradient(ellipse 40% 46% at 68% 58%, rgba(235, 242, 248, 0.28), transparent 74%);
+  animation-duration: 54s;
+}
+
+@keyframes weather-fog-drift {
+  0% {
+    transform: translate3d(-12%, 0, 0);
+  }
+  100% {
+    transform: translate3d(12%, 0, 0);
+  }
+}
+
+/* Lightweight weather mode (default for Raspberry Pi performance) */
+.weather-effects.is-lightweight .rain-drop,
+.weather-effects.is-lightweight .snow-flake {
+  will-change: auto;
+}
+
+.weather-effects.is-lightweight .fog-layer {
+  left: 0;
+  width: 100%;
+  will-change: auto;
+  animation: none;
+}
+
 /* Main layout grid */
 .app-container {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   height: 100vh;
   width: 100vw;
   padding: var(--gap);
@@ -92,6 +221,7 @@ body {
 
 /* Optional fade transitions (enabled via FADE_TRANSITIONS=true) */
 body.fade-transitions .bg-slideshow,
+body.fade-transitions .weather-effects,
 body.fade-transitions .app-container {
   transition: filter 1.5s ease;
 }
@@ -103,6 +233,7 @@ body.fade-transitions .night-gallery-slide {
 
 /* Night mode */
 body.is-night-mode .bg-slideshow,
+body.is-night-mode .weather-effects,
 body.is-night-mode .app-container {
   filter: brightness(0.45);
 }

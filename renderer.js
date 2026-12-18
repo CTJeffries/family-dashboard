@@ -4,6 +4,7 @@
   const {
     escapeHtml,
     getWeatherIcon,
+    resolveWeatherEffect,
     isNightModeNow,
     formatEventTime,
     parseCalendarEvents,
@@ -17,6 +18,10 @@
   const DATA_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
   const MAX_EVENTS_PER_DAY = 4;
   const NIGHT_GALLERY_LOOKAHEAD = 5;
+  const RAIN_DROP_COUNT = 32;
+  const LIGHTWEIGHT_RAIN_DROP_COUNT = 16;
+  const SNOW_FLAKE_COUNT = 28;
+  const LIGHTWEIGHT_SNOW_FLAKE_COUNT = 14;
   const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   function getAPI() {
@@ -39,6 +44,64 @@
       img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
       img.src = url;
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ambient Weather Effects (Rain, Snow, Fog)
+  // ---------------------------------------------------------------------------
+
+  let activeWeatherEffect = 'none';
+
+  function renderWeatherEffects(effect) {
+    const normalized = effect || 'none';
+    if (normalized === activeWeatherEffect) return;
+    activeWeatherEffect = normalized;
+
+    const container = document.getElementById('weather-effects');
+    if (!container) return;
+
+    const lightweight = getConfig().weatherEffectsLightweight !== false;
+    container.dataset.effect = normalized;
+    container.classList.toggle('is-lightweight', lightweight);
+
+    if (normalized === 'rain') {
+      const dropCount = lightweight ? LIGHTWEIGHT_RAIN_DROP_COUNT : RAIN_DROP_COUNT;
+      const drops = [];
+      for (let i = 0; i < dropCount; i++) {
+        const left = ((i * 31 + 7) % 104) - 2;
+        const height = 4.5 + ((i * 17) % 45) / 10;
+        const duration = (0.85 + ((i * 13) % 60) / 100).toFixed(2);
+        const delay = (-((i * 23) % 140) / 100).toFixed(2);
+        const opacity = (0.28 + ((i * 19) % 35) / 100).toFixed(2);
+        drops.push(
+          `<span class="rain-drop" style="left:${left}%;height:calc(var(--u) * ${height.toFixed(1)});opacity:${opacity};animation-duration:${duration}s;animation-delay:${delay}s;"></span>`
+        );
+      }
+      container.innerHTML = drops.join('');
+    } else if (normalized === 'snow') {
+      const flakeCount = lightweight ? LIGHTWEIGHT_SNOW_FLAKE_COUNT : SNOW_FLAKE_COUNT;
+      const flakes = [];
+      for (let i = 0; i < flakeCount; i++) {
+        const left = (i * 37 + 5) % 100;
+        const size = (0.9 + ((i * 11) % 12) / 10).toFixed(1);
+        const duration = (7.5 + ((i * 17) % 70) / 10).toFixed(2);
+        const delay = (-((i * 29) % 140) / 10).toFixed(2);
+        const drift = (i % 2 === 0 ? 1 : -1) * (2 + (i % 4));
+        const opacity = (0.45 + ((i * 13) % 45) / 100).toFixed(2);
+        flakes.push(
+          `<span class="snow-flake" style="left:${left}%;width:calc(var(--u) * ${size});height:calc(var(--u) * ${size});opacity:${opacity};--drift:${drift}vw;animation-duration:${duration}s;animation-delay:${delay}s;"></span>`
+        );
+      }
+      container.innerHTML = flakes.join('');
+    } else if (normalized === 'fog') {
+      container.innerHTML =
+        '<div class="fog-veil"></div>' +
+        '<div class="fog-layer fog-layer-1"></div>' +
+        '<div class="fog-layer fog-layer-2"></div>' +
+        '<div class="fog-layer fog-layer-3"></div>';
+    } else {
+      container.innerHTML = '';
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -83,6 +146,7 @@
       }
 
       const { current, daily } = data;
+      renderWeatherEffects(resolveWeatherEffect(current.weather_code, getConfig()));
       const icon = getWeatherIcon(current.weather_code, current.is_day !== 0);
       const tempF = Math.round(current.temperature_2m);
       const todayHigh = Math.round(daily.temperature_2m_max[0]);
@@ -422,6 +486,7 @@
         document.body.classList.add('fade-transitions');
       }
 
+      renderWeatherEffects(resolveWeatherEffect(null, getConfig()));
       loadWeather();
       loadCalendar();
       loadPhotosSlideshow();
