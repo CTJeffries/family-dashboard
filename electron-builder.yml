@@ -10,3 +10,7 @@ productName: Family Dashboard
 # Directories config - where to output packaged artifacts
 directories:
   output: dist
+
+files:
+  - "**/*"
+  - "!test/**"

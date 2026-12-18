@@ -1,0 +1,315 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  } else {
+    root.DashboardUtils = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+  'use strict';
+
+  const WMO_ICON_KEYS = {
+    0: 'clear-day', 1: 'partly-cloudy', 2: 'partly-cloudy', 3: 'cloudy',
+    45: 'fog', 48: 'fog',
+    51: 'sun-rain', 53: 'sun-rain', 55: 'rain', 56: 'sleet', 57: 'sleet',
+    61: 'rain', 63: 'rain', 65: 'rain', 66: 'sleet', 67: 'sleet',
+    71: 'snow', 73: 'snow', 75: 'snow', 77: 'snow',
+    80: 'sun-rain', 81: 'rain', 82: 'rain', 85: 'sleet', 86: 'sleet',
+    95: 'thunderstorm', 96: 'thunderstorm', 99: 'thunderstorm'
+  };
+
+  function makeWeatherSvg(name, body) {
+    return `<svg class="weather-svg" data-icon="${name}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${body}</svg>`;
+  }
+
+  const WEATHER_SVGS = {
+    'clear-day': makeWeatherSvg('clear-day',
+      '<circle cx="32" cy="32" r="13" fill="#FFD54F"/>' +
+      '<g stroke="#FFB300" stroke-width="4" stroke-linecap="round">' +
+      '<line x1="32" y1="7" x2="32" y2="14"/>' +
+      '<line x1="32" y1="50" x2="32" y2="57"/>' +
+      '<line x1="7" y1="32" x2="14" y2="32"/>' +
+      '<line x1="50" y1="32" x2="57" y2="32"/>' +
+      '<line x1="14.3" y1="14.3" x2="19.3" y2="19.3"/>' +
+      '<line x1="44.7" y1="44.7" x2="49.7" y2="49.7"/>' +
+      '<line x1="49.7" y1="14.3" x2="44.7" y2="19.3"/>' +
+      '<line x1="19.3" y1="44.7" x2="14.3" y2="49.7"/>' +
+      '</g>'
+    ),
+    'clear-night': makeWeatherSvg('clear-night',
+      '<path d="M40 12a18 18 0 1 0 12 31.4A14.5 14.5 0 0 1 40 12z" fill="#FFE082"/>' +
+      '<circle cx="48" cy="18" r="2.2" fill="#FFF8E1"/>' +
+      '<circle cx="53" cy="28" r="1.6" fill="#FFF8E1"/>'
+    ),
+    'partly-cloudy': makeWeatherSvg('partly-cloudy',
+      '<circle cx="24" cy="24" r="10" fill="#FFD54F"/>' +
+      '<g stroke="#FFB300" stroke-width="3.2" stroke-linecap="round">' +
+      '<line x1="24" y1="8" x2="24" y2="11.5"/>' +
+      '<line x1="8" y1="24" x2="11.5" y2="24"/>' +
+      '<line x1="12.7" y1="12.7" x2="15.2" y2="15.2"/>' +
+      '<line x1="35.3" y1="12.7" x2="32.8" y2="15.2"/>' +
+      '</g>' +
+      '<path d="M21 48h26a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 22.8 26 11 11 0 0 0 21 48z" fill="#FFFFFF"/>'
+    ),
+    'cloudy': makeWeatherSvg('cloudy',
+      '<path d="M18 37h26a8.5 8.5 0 0 0 1.2-16.9A11.5 11.5 0 0 0 23.2 19a9.5 9.5 0 0 0-5.2 18z" fill="#CFD8DC"/>' +
+      '<path d="M16 49h31a10.5 10.5 0 0 0 1.5-20.9A14 14 0 0 0 21.8 25.5 11.8 11.8 0 0 0 16 49z" fill="#FFFFFF"/>'
+    ),
+    'fog': makeWeatherSvg('fog',
+      '<path d="M16 36h31a9.5 9.5 0 0 0 1.3-18.9A13 13 0 0 0 23.4 15 10.5 10.5 0 0 0 16 36z" fill="#ECEFF1"/>' +
+      '<g stroke="#CFD8DC" stroke-width="3.8" stroke-linecap="round">' +
+      '<line x1="12" y1="43" x2="52" y2="43"/>' +
+      '<line x1="17" y1="50" x2="47" y2="50"/>' +
+      '<line x1="22" y1="57" x2="42" y2="57"/>' +
+      '</g>'
+    ),
+    'sun-rain': makeWeatherSvg('sun-rain',
+      '<circle cx="22" cy="21" r="8.5" fill="#FFD54F"/>' +
+      '<g stroke="#FFB300" stroke-width="3" stroke-linecap="round">' +
+      '<line x1="22" y1="7" x2="22" y2="10"/>' +
+      '<line x1="8" y1="21" x2="11" y2="21"/>' +
+      '<line x1="12.1" y1="11.1" x2="14.2" y2="13.2"/>' +
+      '<line x1="31.9" y1="11.1" x2="29.8" y2="13.2"/>' +
+      '</g>' +
+      '<path d="M20 40h26a9 9 0 0 0 1.2-17.9A12.5 12.5 0 0 0 23.4 20 10 10 0 0 0 20 40z" fill="#FFFFFF"/>' +
+      '<g stroke="#4FC3F7" stroke-width="3.6" stroke-linecap="round">' +
+      '<line x1="24" y1="46" x2="21" y2="55"/>' +
+      '<line x1="34" y1="46" x2="31" y2="55"/>' +
+      '<line x1="44" y1="46" x2="41" y2="55"/>' +
+      '</g>'
+    ),
+    'rain': makeWeatherSvg('rain',
+      '<path d="M16 38h31a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 22.8 16 11 11 0 0 0 16 38z" fill="#ECEFF1"/>' +
+      '<g stroke="#4FC3F7" stroke-width="3.8" stroke-linecap="round">' +
+      '<line x1="21" y1="44" x2="17" y2="55"/>' +
+      '<line x1="32" y1="44" x2="28" y2="55"/>' +
+      '<line x1="43" y1="44" x2="39" y2="55"/>' +
+      '</g>'
+    ),
+    'sleet': makeWeatherSvg('sleet',
+      '<path d="M16 37h31a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 22.8 15 11 11 0 0 0 16 37z" fill="#ECEFF1"/>' +
+      '<g stroke="#4FC3F7" stroke-width="3.6" stroke-linecap="round">' +
+      '<line x1="22" y1="43" x2="19" y2="53"/>' +
+      '<line x1="42" y1="43" x2="39" y2="53"/>' +
+      '</g>' +
+      '<circle cx="31" cy="46" r="3" fill="#E1F5FE"/>' +
+      '<circle cx="29" cy="55" r="2.6" fill="#FFFFFF"/>'
+    ),
+    'snow': makeWeatherSvg('snow',
+      '<path d="M16 37h31a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 22.8 15 11 11 0 0 0 16 37z" fill="#FFFFFF"/>' +
+      '<g fill="#E1F5FE">' +
+      '<circle cx="20" cy="45" r="3"/>' +
+      '<circle cx="32" cy="47" r="3.2"/>' +
+      '<circle cx="44" cy="45" r="3"/>' +
+      '<circle cx="26" cy="54" r="2.6"/>' +
+      '<circle cx="38" cy="54" r="2.6"/>' +
+      '</g>'
+    ),
+    'thunderstorm': makeWeatherSvg('thunderstorm',
+      '<path d="M16 37h31a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 22.8 15 11 11 0 0 0 16 37z" fill="#CFD8DC"/>' +
+      '<polygon points="34,37 25,49 32,49 28,60 41,45 34,45" fill="#FFD54F"/>' +
+      '<line x1="20" y1="44" x2="17" y2="52" stroke="#4FC3F7" stroke-width="3.4" stroke-linecap="round"/>' +
+      '<line x1="45" y1="44" x2="42" y2="52" stroke="#4FC3F7" stroke-width="3.4" stroke-linecap="round"/>'
+    )
+  };
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function shuffleArray(items, randomFn = Math.random) {
+    const copy = items.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(randomFn() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function getWeatherIconKey(wmoCode, isDay = true) {
+    if (!isDay && (wmoCode === 0 || wmoCode === 1)) {
+      return 'clear-night';
+    }
+    return WMO_ICON_KEYS[wmoCode] || 'cloudy';
+  }
+
+  function getWeatherIcon(wmoCode, isDay = true) {
+    return WEATHER_SVGS[getWeatherIconKey(wmoCode, isDay)];
+  }
+
+  function parseTimeToMinutes(timeStr) {
+    if (!timeStr) return null;
+    const normalized = String(timeStr).trim().replace('::', ':');
+    const match = normalized.match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) return null;
+    const hours = Number(match[1]);
+    const mins = Number(match[2]);
+    if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
+    return hours * 60 + mins;
+  }
+
+  function isNightModeNow(config, now = new Date()) {
+    const cfg = config || {};
+    if (cfg.forceNightMode) return true;
+    const startMins = parseTimeToMinutes(cfg.nightModeStart);
+    const endMins = parseTimeToMinutes(cfg.nightModeEnd);
+    if (startMins === null || endMins === null || startMins === endMins) {
+      return false;
+    }
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    if (startMins > endMins) {
+      return nowMins >= startMins || nowMins < endMins;
+    }
+    return nowMins >= startMins && nowMins < endMins;
+  }
+
+  function formatEventTime(date) {
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function parseCalendarEvents(events) {
+    const parsed = [];
+    for (const ev of events || []) {
+      const startDate = new Date(ev.start);
+      const startMs = startDate.getTime();
+      if (Number.isNaN(startMs)) continue;
+
+      const rawEndMs = new Date(ev.end).getTime();
+      let endMs = Number.isNaN(rawEndMs) ? startMs : rawEndMs;
+      // iCal all-day DTEND is exclusive (midnight of the day after)
+      if (ev.isAllDay && endMs > startMs) {
+        endMs -= 1;
+      }
+      parsed.push({ ...ev, startDate, startMs, endMs });
+    }
+    return parsed;
+  }
+
+  function getEventsForDay(parsedEvents, dayStartMs, dayEndMs) {
+    return parsedEvents.filter(ev => ev.startMs <= dayEndMs && ev.endMs >= dayStartMs);
+  }
+
+  /**
+   * Manages a shuffled deck of album photo URLs with automatic refresh
+   * at the end of each full cycle.
+   */
+  function createPhotoDeck({ label, fetchAlbum, onEmpty, shuffleFn = shuffleArray }) {
+    let photos = [];
+    let index = 0;
+    let cycleCompleted = false;
+    let isRefreshing = false;
+
+    async function refresh() {
+      if (isRefreshing) return false;
+      isRefreshing = true;
+      try {
+        const result = await fetchAlbum();
+        if (!result || !result.configured || !Array.isArray(result.photos) || result.photos.length === 0) {
+          if (onEmpty && (photos.length === 0 || (result && result.configured === false))) {
+            onEmpty();
+          }
+          return false;
+        }
+        photos = shuffleFn(result.photos);
+        index = 0;
+        cycleCompleted = false;
+        console.log(`Loaded ${label}: ${photos.length} photos`);
+        return true;
+      } catch (error) {
+        console.error(`${label} load error:`, error);
+        return false;
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
+    async function prepareNextTurn() {
+      if (!cycleCompleted) return;
+      cycleCompleted = false;
+      const refreshed = await refresh();
+      if (!refreshed && photos.length > 1) {
+        photos = shuffleFn(photos);
+      }
+    }
+
+    function pullIndex() {
+      const current = index;
+      index += 1;
+      if (index >= photos.length) {
+        index = 0;
+        cycleCompleted = true;
+      }
+      return current;
+    }
+
+    return {
+      get photos() { return photos; },
+      get index() { return index; },
+      get length() { return photos.length; },
+      refresh,
+      prepareNextTurn,
+      pullIndex
+    };
+  }
+
+  /**
+   * Pick the next 1 landscape photo or 2 side-by-side portrait photos
+   * from a night gallery deck, scanning ahead up to maxLookahead items.
+   */
+  async function selectNightGalleryBatch(deck, preloadFn, options = {}) {
+    const { maxLookahead = 5, shouldContinue = () => true } = options;
+    if (!shouldContinue() || deck.length === 0) return null;
+
+    const firstUrl = deck.photos[deck.pullIndex()];
+    const first = await preloadFn(firstUrl);
+    if (!shouldContinue()) return null;
+
+    const batch = [first];
+
+    if (!first.isLandscape && deck.length > 1) {
+      const limit = Math.min(maxLookahead, deck.length - 1);
+      for (let offset = 0; offset < limit; offset++) {
+        const candidateIdx = (deck.index + offset) % deck.length;
+        try {
+          const candidate = await preloadFn(deck.photos[candidateIdx]);
+          if (!shouldContinue()) return null;
+          if (!candidate.isLandscape) {
+            if (candidateIdx !== deck.index) {
+              const tmp = deck.photos[deck.index];
+              deck.photos[deck.index] = deck.photos[candidateIdx];
+              deck.photos[candidateIdx] = tmp;
+            }
+            deck.pullIndex();
+            batch.push(candidate);
+            break;
+          }
+        } catch {
+          // Ignore failed preload and keep looking
+        }
+      }
+    }
+
+    return shouldContinue() ? batch : null;
+  }
+
+  return {
+    WMO_ICON_KEYS,
+    WEATHER_SVGS,
+    escapeHtml,
+    shuffleArray,
+    getWeatherIconKey,
+    getWeatherIcon,
+    parseTimeToMinutes,
+    isNightModeNow,
+    formatEventTime,
+    parseCalendarEvents,
+    getEventsForDay,
+    createPhotoDeck,
+    selectNightGalleryBatch
+  };
+});

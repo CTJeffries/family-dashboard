@@ -1,35 +1,5 @@
-const fs = require('fs');
 const path = require('path');
-
-/**
- * Load key=value pairs from a .env file into process.env without
- * overwriting variables already provided by the parent environment.
- */
-function loadEnvFile(envPath) {
-  if (!fs.existsSync(envPath)) return;
-
-  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const eqIndex = trimmed.indexOf('=');
-    if (eqIndex <= 0) continue;
-
-    const key = trimmed.slice(0, eqIndex).trim();
-    let value = trimmed.slice(eqIndex + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-
-    if (key && value && process.env[key] === undefined) {
-      process.env[key] = value;
-    }
-  }
-}
+const { loadEnvFile } = require('./env');
 
 loadEnvFile(path.join(__dirname, '.env'));
 
@@ -122,13 +92,17 @@ function createWindow() {
 
 function loadURLWithTimeout(win, url, timeoutMs) {
   let timeoutId;
+  const loadPromise = win.loadURL(url);
+  // Prevent unhandled rejection if timeout fires and window.destroy() aborts loadURL
+  loadPromise.catch(() => {});
+
   const timeoutPromise = new Promise((_, reject) => {
     timeoutId = setTimeout(() => {
       reject(new Error(`Timed out loading album URL after ${timeoutMs}ms`));
     }, timeoutMs);
   });
 
-  return Promise.race([win.loadURL(url), timeoutPromise]).finally(() => {
+  return Promise.race([loadPromise, timeoutPromise]).finally(() => {
     clearTimeout(timeoutId);
   });
 }

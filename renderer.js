@@ -1,22 +1,23 @@
 (function () {
   'use strict';
 
+  const {
+    escapeHtml,
+    getWeatherIcon,
+    isNightModeNow,
+    formatEventTime,
+    parseCalendarEvents,
+    getEventsForDay,
+    createPhotoDeck,
+    selectNightGalleryBatch
+  } = window.DashboardUtils;
+
   const FALLBACK_BG = 'placeholder-background.jpg';
   const WEATHER_TIMEOUT_MS = 10000;
   const DATA_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
   const MAX_EVENTS_PER_DAY = 4;
   const NIGHT_GALLERY_LOOKAHEAD = 5;
   const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-  const WMO_ICONS = {
-    0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️',
-    45: '🌫️', 48: '🌫️',
-    51: '🌦️', 53: '🌦️', 55: '🌧️', 56: '🌨️', 57: '🌨️',
-    61: '🌧️', 63: '🌧️', 65: '🌧️', 66: '🌨️', 67: '🌨️',
-    71: '❄️', 73: '❄️', 75: '❄️', 77: '❄️',
-    80: '🌦️', 81: '🌧️', 82: '🌧️', 85: '🌨️', 86: '🌨️',
-    95: '⛈️', 96: '⛈️', 99: '⛈️'
-  };
 
   function getAPI() {
     return window.electronAPI || null;
@@ -25,24 +26,6 @@
   function getConfig() {
     const api = getAPI();
     return (api && api.config) || {};
-  }
-
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function shuffleArray(items) {
-    const copy = items.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
   }
 
   function preloadImage(url) {
@@ -58,42 +41,9 @@
     });
   }
 
-  function parseTimeToMinutes(timeStr) {
-    if (!timeStr) return null;
-    const normalized = String(timeStr).trim().replace('::', ':');
-    const match = normalized.match(/^(\d{1,2}):(\d{2})$/);
-    if (!match) return null;
-    const hours = Number(match[1]);
-    const mins = Number(match[2]);
-    if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
-    return hours * 60 + mins;
-  }
-
-  function isNightModeNow(now = new Date()) {
-    const config = getConfig();
-    if (config.forceNightMode) return true;
-    const startMins = parseTimeToMinutes(config.nightModeStart);
-    const endMins = parseTimeToMinutes(config.nightModeEnd);
-    if (startMins === null || endMins === null || startMins === endMins) {
-      return false;
-    }
-    const nowMins = now.getHours() * 60 + now.getMinutes();
-    if (startMins > endMins) {
-      return nowMins >= startMins || nowMins < endMins;
-    }
-    return nowMins >= startMins && nowMins < endMins;
-  }
-
   // ---------------------------------------------------------------------------
   // Weather
   // ---------------------------------------------------------------------------
-
-  function getWeatherIcon(wmoCode, isDay = true) {
-    if (!isDay && (wmoCode === 0 || wmoCode === 1)) {
-      return '🌙';
-    }
-    return WMO_ICONS[wmoCode] || '☁️';
-  }
 
   let hasWeatherData = false;
 
@@ -120,7 +70,15 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const data = await response.json();
-      if (!data.current || !data.daily || !Array.isArray(data.daily.time)) {
+      if (
+        !data.current ||
+        !data.daily ||
+        !Array.isArray(data.daily.time) ||
+        data.daily.time.length === 0 ||
+        !Array.isArray(data.daily.weather_code) ||
+        !Array.isArray(data.daily.temperature_2m_max) ||
+        !Array.isArray(data.daily.temperature_2m_min)
+      ) {
         throw new Error('Unexpected weather response format');
       }
 
@@ -177,23 +135,6 @@
   // Calendar
   // ---------------------------------------------------------------------------
 
-  function formatEventTime(date) {
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-  }
-
-  function parseCalendarEvents(events) {
-    return (events || []).map(ev => {
-      const startDate = new Date(ev.start);
-      let endMs = new Date(ev.end).getTime();
-      const startMs = startDate.getTime();
-      // iCal all-day DTEND is exclusive (midnight of the day after)
-      if (ev.isAllDay && endMs > startMs) {
-        endMs -= 1;
-      }
-      return { ...ev, startDate, startMs, endMs };
-    });
-  }
-
   function renderCalendar(data) {
     const calendarSection = document.getElementById('calendar-section');
     const rangeStart = new Date(data.rangeStart);
@@ -225,7 +166,7 @@
         ? dayStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
         : String(dayStart.getDate());
 
-      const dayEvents = parsedEvents.filter(ev => ev.startMs <= dayEndMs && ev.endMs >= dayStartMs);
+      const dayEvents = getEventsForDay(parsedEvents, dayStartMs, dayEndMs);
       const visibleEvents = dayEvents.slice(0, MAX_EVENTS_PER_DAY);
       const overflowCount = dayEvents.length - visibleEvents.length;
 
@@ -307,77 +248,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Shared Photo Deck Helper (shuffled cycling + refresh on cycle completion)
-  // ---------------------------------------------------------------------------
-
-  function createPhotoDeck(label, fetchAlbum, onEmpty) {
-    let photos = [];
-    let index = 0;
-    let cycleCompleted = false;
-    let isRefreshing = false;
-
-    async function refresh() {
-      if (isRefreshing) return false;
-      isRefreshing = true;
-      try {
-        const result = await fetchAlbum();
-        if (!result || !result.configured || !Array.isArray(result.photos) || result.photos.length === 0) {
-          if (onEmpty) onEmpty();
-          return false;
-        }
-        photos = shuffleArray(result.photos);
-        index = 0;
-        cycleCompleted = false;
-        console.log(`Loaded ${label}: ${photos.length} photos`);
-        return true;
-      } catch (error) {
-        console.error(`${label} load error:`, error);
-        return false;
-      } finally {
-        isRefreshing = false;
-      }
-    }
-
-    async function prepareNextTurn() {
-      if (!cycleCompleted) return;
-      cycleCompleted = false;
-      const refreshed = await refresh();
-      if (!refreshed && photos.length > 1) {
-        photos = shuffleArray(photos);
-      }
-    }
-
-    function pullIndex() {
-      const current = index;
-      index += 1;
-      if (index >= photos.length) {
-        index = 0;
-        cycleCompleted = true;
-      }
-      return current;
-    }
-
-    return {
-      get photos() { return photos; },
-      get index() { return index; },
-      get length() { return photos.length; },
-      refresh,
-      prepareNextTurn,
-      pullIndex
-    };
-  }
-
-  // ---------------------------------------------------------------------------
   // Background Slideshow
   // ---------------------------------------------------------------------------
 
-  const mainDeck = createPhotoDeck('Google Photos album', async () => {
-    const api = getAPI();
-    return api && api.getPhotosAlbum ? api.getPhotosAlbum() : null;
+  const mainDeck = createPhotoDeck({
+    label: 'Google Photos album',
+    fetchAlbum: async () => {
+      const api = getAPI();
+      return api && api.getPhotosAlbum ? api.getPhotosAlbum() : null;
+    }
   });
 
   let activeSlideSlot = 'a';
   let slideshowTimer = null;
+  let isStartingSlideshow = false;
   let isAdvancingSlideshow = false;
 
   async function showSlide(url) {
@@ -414,16 +298,24 @@
   }
 
   async function loadPhotosSlideshow() {
-    const loaded = await mainDeck.refresh();
-    if (!loaded && mainDeck.length === 0) {
-      await showSlide(FALLBACK_BG);
-      return;
-    }
+    if (isStartingSlideshow) return;
+    isStartingSlideshow = true;
+    try {
+      const loaded = await mainDeck.refresh();
+      if (!loaded && mainDeck.length === 0) {
+        await showSlide(FALLBACK_BG);
+        return;
+      }
 
-    if (!slideshowTimer && mainDeck.length > 0) {
-      await advanceSlideshow();
-      const intervalSeconds = getConfig().photoIntervalSeconds || 30;
-      slideshowTimer = setInterval(advanceSlideshow, Math.max(1, intervalSeconds) * 1000);
+      if (!slideshowTimer && mainDeck.length > 0) {
+        await advanceSlideshow();
+        if (!slideshowTimer) {
+          const intervalSeconds = getConfig().photoIntervalSeconds || 30;
+          slideshowTimer = setInterval(advanceSlideshow, Math.max(1, intervalSeconds) * 1000);
+        }
+      }
+    } finally {
+      isStartingSlideshow = false;
     }
   }
 
@@ -431,20 +323,21 @@
   // Night Mode & Art Gallery
   // ---------------------------------------------------------------------------
 
-  const nightDeck = createPhotoDeck(
-    'Night Gallery album',
-    async () => {
+  const nightDeck = createPhotoDeck({
+    label: 'Night Gallery album',
+    fetchAlbum: async () => {
       const api = getAPI();
       return api && api.getNightGallery ? api.getNightGallery() : null;
     },
-    () => {
+    onEmpty: () => {
       document.body.classList.remove('has-night-gallery');
     }
-  );
+  });
 
   let activeGallerySlot = 'a';
   let nightGalleryTimer = null;
   let lastNightModeState = null;
+  let isStartingNightGallery = false;
   let isAdvancingNightGallery = false;
 
   async function advanceNightGallery() {
@@ -453,39 +346,12 @@
 
     try {
       await nightDeck.prepareNextTurn();
-      if (!lastNightModeState || nightDeck.length === 0) return;
+      const displayPhotos = await selectNightGalleryBatch(nightDeck, preloadImage, {
+        maxLookahead: NIGHT_GALLERY_LOOKAHEAD,
+        shouldContinue: () => Boolean(lastNightModeState)
+      });
+      if (!displayPhotos || displayPhotos.length === 0) return;
 
-      const firstUrl = nightDeck.photos[nightDeck.pullIndex()];
-      const first = await preloadImage(firstUrl);
-      if (!lastNightModeState) return;
-
-      const displayPhotos = [first];
-
-      // If portrait, scan ahead up to 5 items to pair with a second portrait photo
-      if (!first.isLandscape && nightDeck.length > 1) {
-        const maxLookahead = Math.min(NIGHT_GALLERY_LOOKAHEAD, nightDeck.length - 1);
-        for (let offset = 0; offset < maxLookahead; offset++) {
-          const candidateIdx = (nightDeck.index + offset) % nightDeck.length;
-          try {
-            const candidate = await preloadImage(nightDeck.photos[candidateIdx]);
-            if (!lastNightModeState) return;
-            if (!candidate.isLandscape) {
-              if (candidateIdx !== nightDeck.index) {
-                const tmp = nightDeck.photos[nightDeck.index];
-                nightDeck.photos[nightDeck.index] = nightDeck.photos[candidateIdx];
-                nightDeck.photos[candidateIdx] = tmp;
-              }
-              nightDeck.pullIndex();
-              displayPhotos.push(candidate);
-              break;
-            }
-          } catch {
-            // Ignore failed preload and keep looking
-          }
-        }
-      }
-
-      if (!lastNightModeState) return;
       console.log(`Night gallery (${displayPhotos.map(p => p.isLandscape ? 'landscape' : 'portrait').join(' + ')})`);
 
       const nextSlot = activeGallerySlot === 'a' ? 'b' : 'a';
@@ -507,17 +373,23 @@
   }
 
   async function startNightGallery() {
-    if (nightDeck.length === 0) {
-      await nightDeck.refresh();
-    }
-    if (!lastNightModeState || nightDeck.length === 0) return;
+    if (isStartingNightGallery) return;
+    isStartingNightGallery = true;
+    try {
+      if (nightDeck.length === 0) {
+        await nightDeck.refresh();
+      }
+      if (!lastNightModeState || nightDeck.length === 0) return;
 
-    document.body.classList.add('has-night-gallery');
-    await advanceNightGallery();
+      document.body.classList.add('has-night-gallery');
+      await advanceNightGallery();
 
-    if (lastNightModeState && !nightGalleryTimer) {
-      const intervalSeconds = getConfig().nightGalleryIntervalSeconds || 60;
-      nightGalleryTimer = setInterval(advanceNightGallery, Math.max(1, intervalSeconds) * 1000);
+      if (lastNightModeState && !nightGalleryTimer) {
+        const intervalSeconds = getConfig().nightGalleryIntervalSeconds || 60;
+        nightGalleryTimer = setInterval(advanceNightGallery, Math.max(1, intervalSeconds) * 1000);
+      }
+    } finally {
+      isStartingNightGallery = false;
     }
   }
 
@@ -529,7 +401,7 @@
   }
 
   function updateNightMode() {
-    const active = isNightModeNow();
+    const active = isNightModeNow(getConfig());
     if (active === lastNightModeState) return;
     lastNightModeState = active;
     document.body.classList.toggle('is-night-mode', active);

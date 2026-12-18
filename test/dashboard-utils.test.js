@@ -1,0 +1,211 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  WMO_ICON_KEYS,
+  WEATHER_SVGS,
+  escapeHtml,
+  shuffleArray,
+  getWeatherIconKey,
+  getWeatherIcon,
+  parseTimeToMinutes,
+  isNightModeNow,
+  formatEventTime,
+  parseCalendarEvents,
+  getEventsForDay,
+  createPhotoDeck,
+  selectNightGalleryBatch
+} = require('../dashboard-utils');
+
+test('escapeHtml escapes HTML special characters safely', () => {
+  assert.equal(
+    escapeHtml(`<div class="x">&'test'</div>`),
+    '&lt;div class=&quot;x&quot;&gt;&amp;&#39;test&#39;&lt;/div&gt;'
+  );
+  assert.equal(escapeHtml(123), '123');
+});
+
+test('shuffleArray returns a new array containing the same items without mutating input', () => {
+  const original = [1, 2, 3, 4];
+  const shuffled = shuffleArray(original, () => 0);
+  assert.deepEqual(original, [1, 2, 3, 4]);
+  assert.notStrictEqual(shuffled, original);
+  assert.deepEqual([...shuffled].sort(), [1, 2, 3, 4]);
+});
+
+test('getWeatherIcon maps day, night clear, WMO codes, and unknown fallback to inline SVGs', () => {
+  assert.equal(getWeatherIconKey(0, true), 'clear-day');
+  assert.equal(getWeatherIconKey(0, false), 'clear-night');
+  assert.equal(getWeatherIconKey(1, false), 'clear-night');
+  assert.equal(getWeatherIconKey(45, true), 'fog');
+  assert.equal(getWeatherIconKey(61, false), 'rain');
+  assert.equal(getWeatherIconKey(71, true), 'snow');
+  assert.equal(getWeatherIconKey(95, true), 'thunderstorm');
+  assert.equal(getWeatherIconKey(999, true), 'cloudy');
+
+  const sunSvg = getWeatherIcon(0, true);
+  assert.match(sunSvg, /^<svg class="weather-svg" data-icon="clear-day" viewBox="0 0 64 64"/);
+  assert.match(sunSvg, /<\/svg>$/);
+
+  const moonSvg = getWeatherIcon(0, false);
+  assert.match(moonSvg, /data-icon="clear-night"/);
+
+  for (const key of Object.values(WMO_ICON_KEYS)) {
+    assert.ok(WEATHER_SVGS[key], `Missing SVG for weather key: ${key}`);
+  }
+});
+
+test('parseTimeToMinutes parses valid 24h times and rejects invalid input', () => {
+  assert.equal(parseTimeToMinutes('00:00'), 0);
+  assert.equal(parseTimeToMinutes('7:05'), 425);
+  assert.equal(parseTimeToMinutes('21:30'), 1290);
+  assert.equal(parseTimeToMinutes('21::00'), 1260);
+  assert.equal(parseTimeToMinutes('24:00'), null);
+  assert.equal(parseTimeToMinutes('12:60'), null);
+  assert.equal(parseTimeToMinutes('abc'), null);
+  assert.equal(parseTimeToMinutes(''), null);
+});
+
+test('isNightModeNow handles forceNightMode, overnight wrap, same-day range, and invalid configs', () => {
+  assert.equal(isNightModeNow({ forceNightMode: true }, new Date(2026, 11, 18, 12, 0)), true);
+
+  const overnight = { nightModeStart: '21:00', nightModeEnd: '07:00' };
+  assert.equal(isNightModeNow(overnight, new Date(2026, 11, 18, 21, 0)), true);
+  assert.equal(isNightModeNow(overnight, new Date(2026, 11, 18, 0, 30)), true);
+  assert.equal(isNightModeNow(overnight, new Date(2026, 11, 18, 6, 59)), true);
+  assert.equal(isNightModeNow(overnight, new Date(2026, 11, 18, 7, 0)), false);
+  assert.equal(isNightModeNow(overnight, new Date(2026, 11, 18, 14, 0)), false);
+
+  const sameDay = { nightModeStart: '01:00', nightModeEnd: '05:00' };
+  assert.equal(isNightModeNow(sameDay, new Date(2026, 11, 18, 2, 0)), true);
+  assert.equal(isNightModeNow(sameDay, new Date(2026, 11, 18, 6, 0)), false);
+
+  assert.equal(isNightModeNow({ nightModeStart: '21:00', nightModeEnd: '21:00' }, new Date(2026, 11, 18, 21, 0)), false);
+  assert.equal(isNightModeNow({}, new Date(2026, 11, 18, 23, 0)), false);
+});
+
+test('formatEventTime formats local hours and minutes with leading zeros', () => {
+  assert.equal(formatEventTime(new Date(2026, 11, 18, 8, 5)), '08:05');
+  assert.equal(formatEventTime(new Date(2026, 11, 18, 19, 45)), '19:45');
+});
+
+test('parseCalendarEvents and getEventsForDay respect exclusive all-day DTEND and skip invalid dates', () => {
+  const day1Start = new Date(2026, 11, 18, 0, 0, 0, 0).getTime();
+  const day1End = new Date(2026, 11, 18, 23, 59, 59, 999).getTime();
+  const day2Start = new Date(2026, 11, 19, 0, 0, 0, 0).getTime();
+  const day2End = new Date(2026, 11, 19, 23, 59, 59, 999).getTime();
+
+  const parsed = parseCalendarEvents([
+    {
+      summary: 'All Day Friday',
+      start: new Date(2026, 11, 18, 0, 0, 0, 0).toISOString(),
+      end: new Date(2026, 11, 19, 0, 0, 0, 0).toISOString(),
+      isAllDay: true
+    },
+    {
+      summary: 'Friday Meeting',
+      start: new Date(2026, 11, 18, 14, 0, 0, 0).toISOString(),
+      end: new Date(2026, 11, 18, 15, 0, 0, 0).toISOString(),
+      isAllDay: false
+    },
+    {
+      summary: 'Bad Date Event',
+      start: 'not-a-date',
+      end: 'not-a-date',
+      isAllDay: false
+    }
+  ]);
+
+  assert.equal(parsed.length, 2);
+  assert.deepEqual(
+    getEventsForDay(parsed, day1Start, day1End).map(e => e.summary),
+    ['All Day Friday', 'Friday Meeting']
+  );
+  assert.deepEqual(getEventsForDay(parsed, day2Start, day2End), []);
+});
+
+test('createPhotoDeck cycles, refreshes after full cycle, and preserves cached photos on transient empty refresh', async () => {
+  let fetchCalls = 0;
+  let emptyCalls = 0;
+  const responses = [
+    { configured: true, photos: ['a', 'b'] },
+    { configured: true, photos: [] }, // transient empty response
+    { configured: true, photos: ['c', 'd'] }
+  ];
+
+  const deck = createPhotoDeck({
+    label: 'Test Album',
+    fetchAlbum: async () => responses[fetchCalls++],
+    onEmpty: () => { emptyCalls++; },
+    shuffleFn: items => items.slice()
+  });
+
+  assert.equal(await deck.refresh(), true);
+  assert.equal(deck.length, 2);
+  assert.equal(deck.photos[deck.pullIndex()], 'a');
+  assert.equal(deck.photos[deck.pullIndex()], 'b'); // completes cycle
+
+  // Transient empty response should not trigger onEmpty when photos are already cached
+  await deck.prepareNextTurn();
+  assert.equal(fetchCalls, 2);
+  assert.equal(emptyCalls, 0);
+  assert.deepEqual(deck.photos, ['a', 'b']);
+
+  // Complete another cycle and verify fresh photos replace the deck
+  deck.pullIndex();
+  deck.pullIndex();
+  await deck.prepareNextTurn();
+  assert.equal(fetchCalls, 3);
+  assert.deepEqual(deck.photos, ['c', 'd']);
+});
+
+test('selectNightGalleryBatch returns 1 landscape or pairs 2 portraits with lookahead swap', async () => {
+  const orientation = {
+    p1: false,
+    l1: true,
+    broken: null,
+    p2: false
+  };
+
+  const deck = createPhotoDeck({
+    label: 'Night',
+    fetchAlbum: async () => ({ configured: true, photos: ['p1', 'l1', 'broken', 'p2'] }),
+    shuffleFn: items => items.slice()
+  });
+  await deck.refresh();
+
+  const preload = async (url) => {
+    if (orientation[url] === null) throw new Error('broken image');
+    return { url, isLandscape: orientation[url] };
+  };
+
+  // First pull is p1 (portrait); lookahead skips l1 (landscape) and broken, pairs with p2
+  const firstBatch = await selectNightGalleryBatch(deck, preload);
+  assert.deepEqual(firstBatch.map(p => p.url), ['p1', 'p2']);
+
+  // Next pull should now encounter the swapped photo (broken fails -> throws, or landscape l1)
+  // After swapping index 1 ('l1') with index 3 ('p2'), index 2 is 'broken' and index 3 is 'l1'
+  await assert.rejects(() => selectNightGalleryBatch(deck, preload), /broken image/);
+  const nextBatch = await selectNightGalleryBatch(deck, preload);
+  assert.deepEqual(nextBatch.map(p => p.url), ['l1']);
+});
+
+test('selectNightGalleryBatch aborts cleanly if shouldContinue returns false mid-preload', async () => {
+  const deck = createPhotoDeck({
+    label: 'Night',
+    fetchAlbum: async () => ({ configured: true, photos: ['p1', 'p2'] }),
+    shuffleFn: items => items.slice()
+  });
+  await deck.refresh();
+
+  let active = true;
+  const batch = await selectNightGalleryBatch(
+    deck,
+    async (url) => {
+      active = false; // night mode turns off while image loads
+      return { url, isLandscape: false };
+    },
+    { shouldContinue: () => active }
+  );
+
+  assert.equal(batch, null);
+});

@@ -1,0 +1,116 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const path = require('node:path');
+
+function loadPreloadWithEnv(envOverrides) {
+  const preloadPath = path.resolve(__dirname, '../preload.js');
+  const savedEnv = {};
+  const keys = [
+    'LATITUDE', 'LONGITUDE', 'PHOTO_INTERVAL', 'PHOTO_INTERVAL_SECONDS',
+    'NIGHT_MODE_START', 'NIGHT_MODE_END', 'NIGHT_GALLERY_INTERVAL',
+    'NIGHT_GALLERY_INTERVAL_SECONDS', 'FADE_TRANSITIONS', 'FORCE_NIGHT_MODE'
+  ];
+
+  for (const key of keys) {
+    savedEnv[key] = process.env[key];
+    if (Object.prototype.hasOwnProperty.call(envOverrides, key)) {
+      if (envOverrides[key] === undefined) delete process.env[key];
+      else process.env[key] = envOverrides[key];
+    } else {
+      delete process.env[key];
+    }
+  }
+
+  let exposedName = null;
+  let exposedApi = null;
+  const invokedChannels = [];
+  const originalLoad = Module._load;
+
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') {
+      return {
+        contextBridge: {
+          exposeInMainWorld(name, api) {
+            exposedName = name;
+            exposedApi = api;
+          }
+        },
+        ipcRenderer: {
+          invoke(channel) {
+            invokedChannels.push(channel);
+            return Promise.resolve({ channel });
+          }
+        }
+      };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+
+  delete require.cache[preloadPath];
+  try {
+    require(preloadPath);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[preloadPath];
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  return { exposedName, exposedApi, invokedChannels };
+}
+
+test('preload exposes defaults when env vars are missing or invalid', async () => {
+  const { exposedName, exposedApi, invokedChannels } = loadPreloadWithEnv({
+    PHOTO_INTERVAL: '-10',
+    NIGHT_GALLERY_INTERVAL: 'not-a-number',
+    FADE_TRANSITIONS: 'no'
+  });
+
+  assert.equal(exposedName, 'electronAPI');
+  assert.deepEqual(exposedApi.config, {
+    lat: '',
+    lon: '',
+    photoIntervalSeconds: 30,
+    nightModeStart: '',
+    nightModeEnd: '',
+    nightGalleryIntervalSeconds: 60,
+    fadeTransitions: false,
+    forceNightMode: false
+  });
+
+  await exposedApi.getCalendarEvents();
+  await exposedApi.getPhotosAlbum();
+  await exposedApi.getNightGallery();
+  assert.deepEqual(invokedChannels, [
+    'calendar:get-events',
+    'photos:get-album',
+    'photos:get-night-gallery'
+  ]);
+});
+
+test('preload parses valid config values and boolean flags', () => {
+  const { exposedApi } = loadPreloadWithEnv({
+    LATITUDE: '40.7128',
+    LONGITUDE: '-74.0060',
+    PHOTO_INTERVAL: '45',
+    NIGHT_MODE_START: '21:00',
+    NIGHT_MODE_END: '07:00',
+    NIGHT_GALLERY_INTERVAL: '90',
+    FADE_TRANSITIONS: 'TRUE',
+    FORCE_NIGHT_MODE: 'true'
+  });
+
+  assert.deepEqual(exposedApi.config, {
+    lat: '40.7128',
+    lon: '-74.0060',
+    photoIntervalSeconds: 45,
+    nightModeStart: '21:00',
+    nightModeEnd: '07:00',
+    nightGalleryIntervalSeconds: 90,
+    fadeTransitions: true,
+    forceNightMode: true
+  });
+});

@@ -63,3 +63,35 @@ test('fetchGooglePhotosAlbum handles unconfigured and invalid URLs', async () =>
     /Album URL must be an http\(s\) URL/
   );
 });
+
+test('fetchGooglePhotosAlbum parses photos, pagination, finalUrl, and HTTP errors', async () => {
+  const originalFetch = global.fetch;
+
+  try {
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      url: 'https://photos.google.com/share/resolved',
+      text: async () => `
+        <img src="https://lh3.googleusercontent.com/pw/Item1=w600">
+        AF_initDataCallback({key: 'ds:1', data:[[],[],"TOKEN"], sideChannel: {}});
+      `
+    });
+
+    const okResult = await fetchGooglePhotosAlbum('https://photos.app.goo.gl/short');
+    assert.deepEqual(okResult, {
+      configured: true,
+      photos: ['https://lh3.googleusercontent.com/pw/Item1=s3840'],
+      hasMore: true,
+      finalUrl: 'https://photos.google.com/share/resolved'
+    });
+
+    global.fetch = async () => ({ ok: false, status: 404, text: async () => '' });
+    await assert.rejects(
+      () => fetchGooglePhotosAlbum('https://photos.app.goo.gl/missing'),
+      /HTTP 404/
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
