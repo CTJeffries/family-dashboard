@@ -71,6 +71,7 @@
 
   function isNightModeNow(now = new Date()) {
     const config = getConfig();
+    if (config.forceNightMode) return true;
     const startMins = parseTimeToMinutes(config.nightModeStart);
     const endMins = parseTimeToMinutes(config.nightModeEnd);
     if (startMins === null || endMins === null || startMins === endMins) {

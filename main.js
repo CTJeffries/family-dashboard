@@ -51,6 +51,10 @@ const isKiosk = !isDevFlag && (
   process.env.KIOSK === 'true'
 );
 
+if (process.argv.includes('--night-mode')) {
+  process.env.FORCE_NIGHT_MODE = 'true';
+}
+
 let mainWindow = null;
 let powerSaveBlockerId = null;
 

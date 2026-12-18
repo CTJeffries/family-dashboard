@@ -26,7 +26,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       process.env.NIGHT_GALLERY_INTERVAL || process.env.NIGHT_GALLERY_INTERVAL_SECONDS,
       60
     ),
-    fadeTransitions: parseBoolean(process.env.FADE_TRANSITIONS)
+    fadeTransitions: parseBoolean(process.env.FADE_TRANSITIONS),
+    forceNightMode: parseBoolean(process.env.FORCE_NIGHT_MODE)
   },
   getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events'),
   getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album'),
