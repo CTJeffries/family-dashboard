@@ -319,8 +319,72 @@
     return parsed;
   }
 
-  function getEventsForDay(parsedEvents, dayStartMs, dayEndMs) {
-    return parsedEvents.filter(ev => ev.startMs <= dayEndMs && ev.endMs >= dayStartMs);
+  function getEventsForDay(parsedEvents, dayStartMs, dayEndMs, dayKey) {
+    return parsedEvents.filter(ev => {
+      if (ev.isAllDay && dayKey && ev.startDayKey && ev.endDayKey) {
+        return ev.startDayKey <= dayKey && ev.endDayKey >= dayKey;
+      }
+      return ev.startMs <= dayEndMs && ev.endMs >= dayStartMs;
+    });
+  }
+
+  function getUpcomingTodayEvents(parsedEvents, todayParts, timeZone, nowMs = Date.now()) {
+    const dayKey = todayParts.year * 10000 + todayParts.month * 100 + todayParts.day;
+    const { startMs, endMs } = getZonedDayBoundsMs(
+      todayParts.year,
+      todayParts.month,
+      todayParts.day,
+      timeZone
+    );
+    return getEventsForDay(parsedEvents, startMs, endMs, dayKey)
+      .filter(ev => ev.isAllDay || ev.startMs > nowMs);
+  }
+
+  function formatAlertExpiry(expires, timeZone) {
+    if (!expires) return '';
+    const expDate = new Date(expires);
+    if (Number.isNaN(expDate.getTime())) return '';
+    const tz = isValidTimeZone(timeZone) ? timeZone : undefined;
+    const dayOpts = { weekday: 'short' };
+    if (tz) dayOpts.timeZone = tz;
+    const dayLabel = expDate.toLocaleDateString('en-US', dayOpts);
+    return `Until ${dayLabel} ${formatEventTime(expDate, tz)}`;
+  }
+
+  function latLonToWorldPixel(lat, lon, zoom, tileSize = 256) {
+    const scale = tileSize * Math.pow(2, zoom);
+    const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+    const rad = (clampedLat * Math.PI) / 180;
+    const x = ((lon + 180) / 360) * scale;
+    const y = (0.5 - Math.log((1 + Math.sin(rad)) / (1 - Math.sin(rad))) / (4 * Math.PI)) * scale;
+    return { x, y };
+  }
+
+  function computeRadarTileGrid(lat, lon, width, height, zoom = 8, tileSize = 256) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || width <= 0 || height <= 0) {
+      return [];
+    }
+    const maxTile = Math.pow(2, zoom);
+    const center = latLonToWorldPixel(lat, lon, zoom, tileSize);
+    const topLeftX = center.x - width / 2;
+    const topLeftY = center.y - height / 2;
+    const minTileX = Math.floor(topLeftX / tileSize);
+    const maxTileX = Math.floor((topLeftX + width) / tileSize);
+    const minTileY = Math.max(0, Math.floor(topLeftY / tileSize));
+    const maxTileY = Math.min(maxTile - 1, Math.floor((topLeftY + height) / tileSize));
+
+    const tiles = [];
+    for (let ty = minTileY; ty <= maxTileY; ty++) {
+      for (let tx = minTileX; tx <= maxTileX; tx++) {
+        tiles.push({
+          x: ((tx % maxTile) + maxTile) % maxTile,
+          y: ty,
+          left: Math.round(tx * tileSize - topLeftX),
+          top: Math.round(ty * tileSize - topLeftY)
+        });
+      }
+    }
+    return tiles;
   }
 
   /**
@@ -443,6 +507,10 @@
     formatEventTime,
     parseCalendarEvents,
     getEventsForDay,
+    getUpcomingTodayEvents,
+    formatAlertExpiry,
+    latLonToWorldPixel,
+    computeRadarTileGrid,
     createPhotoDeck,
     selectNightGalleryBatch
   };

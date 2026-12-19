@@ -44,7 +44,7 @@ test('normalizeWeatherAlerts deduplicates by event and sorts by severity', () =>
     ]
   };
 
-  const alerts = normalizeWeatherAlerts(payload);
+  const alerts = normalizeWeatherAlerts(payload, Date.parse('2026-12-19T12:00:00Z'));
   assert.equal(alerts.length, 2);
   assert.equal(alerts[0].event, 'Winter Storm Warning');
   assert.equal(alerts[0].severity, 'Severe');
@@ -54,6 +54,44 @@ test('normalizeWeatherAlerts deduplicates by event and sorts by severity', () =>
   assert.equal(hasSevereWeatherAlert([{ event: 'Wind Advisory', severity: 'Moderate' }]), false);
   assert.equal(hasSevereWeatherAlert([{ event: 'Tornado Warning', severity: 'Extreme' }]), true);
   assert.equal(hasSevereWeatherAlert([]), false);
+});
+
+test('normalizeWeatherAlerts filters expired alerts and prefers later expiry on severity ties', () => {
+  const nowMs = Date.parse('2026-12-19T18:00:00Z');
+  const payload = {
+    features: [
+      {
+        properties: {
+          id: 'expired',
+          event: 'Frost Advisory',
+          severity: 'Minor',
+          expires: '2026-12-19T17:00:00Z'
+        }
+      },
+      {
+        properties: {
+          id: 'earlier',
+          event: 'Winter Weather Advisory',
+          severity: 'Moderate',
+          expires: '2026-12-19T22:00:00Z'
+        }
+      },
+      {
+        properties: {
+          id: 'later',
+          event: 'winter weather advisory',
+          severity: 'Moderate',
+          expires: '2026-12-20T04:00:00Z'
+        }
+      }
+    ]
+  };
+
+  const alerts = normalizeWeatherAlerts(payload, nowMs);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].id, 'later');
+  assert.equal(alerts[0].event, 'Winter Weather Advisory');
+  assert.equal(alerts[0].expires, '2026-12-20T04:00:00Z');
 });
 
 test('fetchWeatherAlerts validates coordinates and sends NWS headers with rounded point', async () => {
@@ -74,7 +112,7 @@ test('fetchWeatherAlerts validates coordinates and sends NWS headers with rounde
               id: 'a1',
               event: 'Dense Fog Advisory',
               severity: 'Minor',
-              expires: '2026-12-20T15:00:00Z'
+              expires: '2099-12-20T15:00:00Z'
             }
           }
         ]

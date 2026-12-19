@@ -4,11 +4,11 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 
 ## Features
 
-- **Live Clock & Date**: 24-hour clock and formatted date updated every second.
-- **Current Weather & 5-Day Forecast**: Powered by the [Open-Meteo](https://open-meteo.com/) API, refreshed every 15 minutes.
+- **Live Clock & Date**: 24-hour clock and formatted date updated every second, automatically synced to the timezone of `LATITUDE`/`LONGITUDE`.
+- **Current Weather, 5-Day Forecast & NWS Alerts**: Powered by [Open-Meteo](https://open-meteo.com/) and the [NWS Alerts API](https://api.weather.gov/), refreshed every 15 minutes. Active alerts appear under today's weather, and `Severe`/`Extreme` alerts automatically replace the upper background photos with a live NEXRAD reflectivity radar centered on your coordinates.
 - **Responsive Portrait Layout**: Uses viewport-width (`1vw`) scaling so the UI scales cleanly from the 540×960 development window to a 4K portrait display.
 - **Google Photos Background Slideshow**: Cycles through photos from a shared Google Photos album link in `.env` (cropped to fit the window with a smooth crossfade, falling back to the local forest image).
-- **Calendar**: Two-week view (Monday–Sunday, this week and next) powered by local `.ics` files in `calendars/` and/or private iCal feed URLs in `.env`, refreshed every 15 minutes.
+- **Calendar & Today's Upcoming Events**: Two-week view (Monday–Sunday, this week and next) plus an upcoming-events list for today under the clock, powered by local `.ics` files in `calendars/` and/or private iCal feed URLs in `.env`, refreshed every 15 minutes. Multiple calendars with the same name are automatically merged under one color and legend entry.
 - **Night Mode & Art Gallery**: Dims overall screen brightness between `NIGHT_MODE_START` and `NIGHT_MODE_END` (24-hour `HH:MM`) and optionally replaces the calendar with an art gallery slideshow from `NIGHT_GALLERY_ALBUM_URL` (displaying 1 landscape photo or 2 portrait photos side-by-side).
 
 ## Setup
@@ -50,10 +50,13 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 ## Scripts
 
 - `npm start` — Launch in a 540×960 portrait debug window with DevTools.
+- `npm run dev` — Launch in debug mode and automatically restart on changes to `.js`, `.html`, `.css`, or `.env`.
 - `npm run start:kiosk` — Launch in fullscreen kiosk mode (for the 4K portrait TV).
 - `npm run start:windowed` — Launch in debug mode with Electron debug logging enabled.
 - `npm run build` — Package an unpacked build into `dist/` using `electron-builder --dir` (packaged builds default to kiosk mode; pass `--dev` to force debug window).
+- `npm test` — Run the unit test suite (`node --test`).
 - Pass `--night-mode` (e.g. `npm start -- --night-mode`) or set `FORCE_NIGHT_MODE=true` to force Night Mode on startup for testing.
+- Pass `--radar` (e.g. `npm run dev -- --radar`) or set `FORCE_RADAR=true` to force the NEXRAD reflectivity radar background on startup for testing.
 - Pass `--weather-effect=rain`, `--weather-effect=snow`, or `--weather-effect=fog` (e.g. `npm start -- --weather-effect=snow`) or set `FORCE_WEATHER_EFFECT` to preview ambient weather effects. Lightweight mode (fewer particles, static mist for fog) is enabled by default (`WEATHER_EFFECTS_LIGHTWEIGHT=true`); set `WEATHER_EFFECTS=false` in `.env` to disable effects completely.
 
 ## Requirements

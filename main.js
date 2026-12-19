@@ -208,8 +208,8 @@ app.whenReady().then(() => {
     powerSaveBlockerId = powerSaveBlocker.start('prevent-display-sleep');
   }
 
-  ipcMain.handle('calendar:get-events', () => {
-    return loadCalendarEvents(path.join(__dirname, 'calendars'));
+  ipcMain.handle('calendar:get-events', (_event, timeZone) => {
+    return loadCalendarEvents(path.join(__dirname, 'calendars'), timeZone);
   });
   ipcMain.handle('weather:get-alerts', () => {
     return fetchWeatherAlerts(process.env.LATITUDE, process.env.LONGITUDE);

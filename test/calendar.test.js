@@ -32,6 +32,17 @@ test('getTwoWeekRange spans Monday 00:00 through next Sunday 23:59:59.999', () =
   const sundayRange = getTwoWeekRange(new Date(2026, 11, 20, 9, 0));
   assert.equal(sundayRange.start.getDate(), 14);
   assert.equal(sundayRange.end.getDate(), 27);
+
+  // Timezone edge case: 2026-12-21T02:00:00Z is Monday in UTC,
+  // but still Sunday Dec 20 20:00 in America/Chicago (week of Mon Dec 14 - Sun Dec 27)
+  const boundaryInstant = new Date('2026-12-21T02:00:00.000Z');
+  const chicagoRange = getTwoWeekRange(boundaryInstant, 'America/Chicago');
+  assert.equal(chicagoRange.start.toISOString(), '2026-12-14T06:00:00.000Z');
+  assert.equal(chicagoRange.end.toISOString(), '2026-12-28T05:59:59.999Z');
+
+  const utcRange = getTwoWeekRange(boundaryInstant, 'UTC');
+  assert.equal(utcRange.start.toISOString(), '2026-12-21T00:00:00.000Z');
+  assert.equal(utcRange.end.toISOString(), '2027-01-03T23:59:59.999Z');
 });
 
 test('parseEnvCalendarEntry parses labeled and unlabeled URLs', () => {
@@ -114,6 +125,9 @@ test('extractEventsFromICS expands timed and all-day events within range', () =>
   assert.ok(allDay);
   assert.equal(allDay.isAllDay, true);
   assert.equal(allDay.color, '#4fc3f7');
+  assert.equal(allDay.startDayKey, 20261218);
+  assert.equal(allDay.endDayKey, 20261218);
+  assert.equal('startDayKey' in timed, false);
 });
 
 test('loadCalendarEvents loads local files, sorts all-day before timed, and strips internal startMs', async () => {
@@ -245,6 +259,7 @@ test('loadCalendarEvents merges sources with the same name into one legend entry
     );
     assert.equal(result.events[0].color, result.events[1].color);
     assert.equal(result.events[0].color, result.sources[0].color);
+    assert.equal('hasUid' in result.events[0], false);
   } finally {
     ical.async.fromURL = origFromURL;
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -296,6 +311,54 @@ test('loadCalendarEvents marks merged source ok=false if any source with that na
     assert.equal(result.sources[0].name, 'Family');
     assert.equal(result.sources[0].ok, false);
     assert.deepEqual(result.events.map(e => e.summary), ['Local Event']);
+  } finally {
+    ical.async.fromURL = origFromURL;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const key of Object.keys(process.env)) {
+      if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, savedEnv);
+  }
+});
+
+test('loadCalendarEvents deduplicates identical UID events across merged same-name sources', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-dashboard-dedup-'));
+  const { start } = getTwoWeekRange();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = `${start.getFullYear()}${pad(start.getMonth() + 1)}${pad(start.getDate())}`;
+
+  const sharedIcs = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:same-uid-1',
+    'SUMMARY:Soccer Practice',
+    `DTSTART:${dateStr}T150000Z`,
+    `DTEND:${dateStr}T160000Z`,
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  fs.writeFileSync(path.join(tmpDir, 'Family.ics'), sharedIcs, 'utf8');
+
+  const savedEnv = {};
+  for (const key of Object.keys(process.env)) {
+    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  }
+  process.env.CALENDAR_1 = 'Family|https://example.com/family.ics';
+  const origFromURL = ical.async.fromURL;
+  ical.async.fromURL = async () => ical.sync.parseICS(sharedIcs);
+
+  try {
+    const result = await loadCalendarEvents(tmpDir);
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.events.length, 1);
+    assert.equal(result.events[0].summary, 'Soccer Practice');
   } finally {
     ical.async.fromURL = origFromURL;
     fs.rmSync(tmpDir, { recursive: true, force: true });

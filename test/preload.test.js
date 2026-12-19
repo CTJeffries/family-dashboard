@@ -25,7 +25,7 @@ function loadPreloadWithEnv(envOverrides) {
 
   let exposedName = null;
   let exposedApi = null;
-  const invokedChannels = [];
+  const invokedCalls = [];
   const originalLoad = Module._load;
 
   Module._load = function (request, parent, isMain) {
@@ -38,9 +38,9 @@ function loadPreloadWithEnv(envOverrides) {
           }
         },
         ipcRenderer: {
-          invoke(channel) {
-            invokedChannels.push(channel);
-            return Promise.resolve({ channel });
+          invoke(channel, ...args) {
+            invokedCalls.push({ channel, args });
+            return Promise.resolve({ channel, args });
           }
         }
       };
@@ -60,11 +60,11 @@ function loadPreloadWithEnv(envOverrides) {
     }
   }
 
-  return { exposedName, exposedApi, invokedChannels };
+  return { exposedName, exposedApi, invokedCalls };
 }
 
 test('preload exposes defaults when env vars are missing or invalid', async () => {
-  const { exposedName, exposedApi, invokedChannels } = loadPreloadWithEnv({
+  const { exposedName, exposedApi, invokedCalls } = loadPreloadWithEnv({
     PHOTO_INTERVAL: '-10',
     NIGHT_GALLERY_INTERVAL: 'not-a-number',
     FADE_TRANSITIONS: 'no'
@@ -86,15 +86,15 @@ test('preload exposes defaults when env vars are missing or invalid', async () =
     forceWeatherEffect: ''
   });
 
-  await exposedApi.getCalendarEvents();
+  await exposedApi.getCalendarEvents('America/Chicago');
   await exposedApi.getWeatherAlerts();
   await exposedApi.getPhotosAlbum();
   await exposedApi.getNightGallery();
-  assert.deepEqual(invokedChannels, [
-    'calendar:get-events',
-    'weather:get-alerts',
-    'photos:get-album',
-    'photos:get-night-gallery'
+  assert.deepEqual(invokedCalls, [
+    { channel: 'calendar:get-events', args: ['America/Chicago'] },
+    { channel: 'weather:get-alerts', args: [] },
+    { channel: 'photos:get-album', args: [] },
+    { channel: 'photos:get-night-gallery', args: [] }
   ]);
 });
 

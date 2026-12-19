@@ -341,6 +341,7 @@ body.has-severe-radar .weather-effects {
 
 /* Optional fade transitions (enabled via FADE_TRANSITIONS=true) */
 body.fade-transitions .bg-slideshow,
+body.fade-transitions .radar-background,
 body.fade-transitions .weather-effects,
 body.fade-transitions .app-container {
   transition: filter 1.5s ease;
@@ -353,6 +354,7 @@ body.fade-transitions .night-gallery-slide {
 
 /* Night mode */
 body.is-night-mode .bg-slideshow,
+body.is-night-mode .radar-background,
 body.is-night-mode .weather-effects,
 body.is-night-mode .app-container {
   filter: brightness(0.45);

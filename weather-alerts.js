@@ -14,11 +14,16 @@ function getSeverityRank(severity) {
   return SEVERITY_RANK[key] ?? 0;
 }
 
+function parseTimestampMs(value) {
+  if (!value) return Number.NaN;
+  return new Date(value).getTime();
+}
+
 /**
  * Normalize a GeoJSON FeatureCollection from the NWS active alerts API
- * into a deduplicated, severity-sorted list of alerts.
+ * into a deduplicated, severity-sorted list of active (non-expired) alerts.
  */
-function normalizeWeatherAlerts(payload) {
+function normalizeWeatherAlerts(payload, nowMs = Date.now()) {
   const features = payload && Array.isArray(payload.features) ? payload.features : [];
   const byEvent = new Map();
 
@@ -29,6 +34,12 @@ function normalizeWeatherAlerts(payload) {
     const event = String(props.event).trim();
     if (!event) continue;
 
+    const expires = props.expires ? String(props.expires) : '';
+    const expiresMs = parseTimestampMs(expires);
+    if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) {
+      continue;
+    }
+
     const severity = String(props.severity || 'Unknown').trim();
     const alert = {
       id: String(props.id || event),
@@ -36,15 +47,24 @@ function normalizeWeatherAlerts(payload) {
       headline: String(props.headline || '').trim(),
       severity,
       urgency: String(props.urgency || '').trim(),
-      expires: props.expires ? String(props.expires) : ''
+      expires
     };
 
     const key = event.toLowerCase();
     const existing = byEvent.get(key);
     if (!existing) {
       byEvent.set(key, alert);
-    } else if (getSeverityRank(alert.severity) > getSeverityRank(existing.severity)) {
-      byEvent.set(key, { ...alert, event: existing.event });
+    } else {
+      const nextRank = getSeverityRank(alert.severity);
+      const prevRank = getSeverityRank(existing.severity);
+      const prevExpiresMs = parseTimestampMs(existing.expires);
+      const hasLaterExpiry =
+        !Number.isNaN(expiresMs) &&
+        (Number.isNaN(prevExpiresMs) || expiresMs > prevExpiresMs);
+
+      if (nextRank > prevRank || (nextRank === prevRank && hasLaterExpiry)) {
+        byEvent.set(key, { ...alert, event: existing.event });
+      }
     }
   }
 

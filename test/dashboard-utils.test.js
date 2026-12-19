@@ -17,6 +17,10 @@ const {
   formatEventTime,
   parseCalendarEvents,
   getEventsForDay,
+  getUpcomingTodayEvents,
+  formatAlertExpiry,
+  latLonToWorldPixel,
+  computeRadarTileGrid,
   createPhotoDeck,
   selectNightGalleryBatch
 } = require('../dashboard-utils');
@@ -265,4 +269,75 @@ test('timezone helpers validate zones, extract zoned parts, and compute day boun
   // Invalid timezone gracefully falls back to local date without throwing
   const fallback = getZonedDateParts(instant, 'Not/A_Zone');
   assert.equal(fallback.hour, instant.getHours());
+});
+
+test('getEventsForDay respects all-day dayKey across timezones and getUpcomingTodayEvents filters past timed events', () => {
+  const events = parseCalendarEvents([
+    {
+      summary: 'Holiday',
+      // Simulates an all-day event serialized in UTC midnight while viewing in America/Chicago
+      start: '2026-12-19T00:00:00.000Z',
+      end: '2026-12-20T00:00:00.000Z',
+      isAllDay: true,
+      startDayKey: 20261219,
+      endDayKey: 20261219
+    },
+    {
+      summary: 'Past Meeting',
+      start: '2026-12-19T15:00:00.000Z', // 09:00 CST
+      end: '2026-12-19T16:00:00.000Z',
+      isAllDay: false
+    },
+    {
+      summary: 'Future Dinner',
+      start: '2026-12-20T00:00:00.000Z', // 18:00 CST on Dec 19
+      end: '2026-12-20T01:00:00.000Z',
+      isAllDay: false
+    }
+  ]);
+
+  const dec18 = getZonedDayBoundsMs(2026, 12, 18, 'America/Chicago');
+  const dec19 = getZonedDayBoundsMs(2026, 12, 19, 'America/Chicago');
+
+  assert.deepEqual(getEventsForDay(events, dec18.startMs, dec18.endMs, 20261218), []);
+  assert.deepEqual(
+    getEventsForDay(events, dec19.startMs, dec19.endMs, 20261219).map(e => e.summary),
+    ['Holiday', 'Past Meeting', 'Future Dinner']
+  );
+
+  // At 12:00 CST (18:00Z), Past Meeting has started, Holiday & Future Dinner remain
+  const noonCstMs = Date.parse('2026-12-19T18:00:00.000Z');
+  const upcoming = getUpcomingTodayEvents(
+    events,
+    { year: 2026, month: 12, day: 19 },
+    'America/Chicago',
+    noonCstMs
+  );
+  assert.deepEqual(upcoming.map(e => e.summary), ['Holiday', 'Future Dinner']);
+});
+
+test('formatAlertExpiry formats valid expiration in target timezone and handles invalid input', () => {
+  // 2026-12-20T03:00:00Z is Sat 21:00 in America/Chicago (UTC-6)
+  assert.equal(formatAlertExpiry('2026-12-20T03:00:00Z', 'America/Chicago'), 'Until Sat 21:00');
+  assert.equal(formatAlertExpiry('2026-12-20T03:00:00Z', 'UTC'), 'Until Sun 03:00');
+  assert.equal(formatAlertExpiry('', 'America/Chicago'), '');
+  assert.equal(formatAlertExpiry('not-a-date', 'America/Chicago'), '');
+});
+
+test('latLonToWorldPixel and computeRadarTileGrid compute centered tiles with antimeridian wrap', () => {
+  const equatorPrime = latLonToWorldPixel(0, 0, 1, 256);
+  assert.equal(Math.round(equatorPrime.x), 256);
+  assert.equal(Math.round(equatorPrime.y), 256);
+
+  const tiles = computeRadarTileGrid(41.6611, -91.5302, 540, 600, 8, 256);
+  assert.ok(tiles.length >= 9);
+  assert.ok(tiles.every(t => t.x >= 0 && t.x < 256 && t.y >= 0 && t.y < 256));
+
+  // Antimeridian wrap at lon 179.9 should wrap tile x cleanly into [0, 2^zoom)
+  const wrapped = computeRadarTileGrid(0, 179.9, 512, 256, 4, 256);
+  assert.ok(wrapped.some(t => t.x === 0));
+  assert.ok(wrapped.some(t => t.x === 15));
+
+  assert.deepEqual(computeRadarTileGrid(NaN, -91, 540, 600), []);
+  assert.deepEqual(computeRadarTileGrid(41, -91, 0, 600), []);
 });

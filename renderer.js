@@ -12,6 +12,9 @@
     formatEventTime,
     parseCalendarEvents,
     getEventsForDay,
+    getUpcomingTodayEvents,
+    formatAlertExpiry,
+    computeRadarTileGrid,
     createPhotoDeck,
     selectNightGalleryBatch
   } = window.DashboardUtils;
@@ -19,6 +22,8 @@
   const FALLBACK_BG = 'placeholder-background.jpg';
   const WEATHER_TIMEOUT_MS = 10000;
   const DATA_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+  const RADAR_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+  const RADAR_RESIZE_DEBOUNCE_MS = 150;
   const MAX_EVENTS_PER_DAY = 4;
   const MAX_TODAY_EVENTS = 8;
   const MAX_WEATHER_ALERTS = 4;
@@ -162,6 +167,7 @@
         if (lastCalendarData) {
           renderCalendar(lastCalendarData);
         }
+        loadCalendar();
         if (lastWeatherAlerts) {
           renderWeatherAlerts(lastWeatherAlerts);
         }
@@ -184,9 +190,9 @@
       const forecastDays = daily.time.slice(1, 6).map((dateStr, offset) => {
         const idx = offset + 1;
         const [year, month, day] = dateStr.split('-').map(Number);
-        const localDate = new Date(year, month - 1, day);
+        const utcDate = new Date(Date.UTC(year, month - 1, day, 12));
         return {
-          name: localDate.toLocaleDateString('en-US', { weekday: 'short' }),
+          name: utcDate.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
           icon: getWeatherIcon(daily.weather_code[idx]),
           high: Math.round(daily.temperature_2m_max[idx]),
           low: Math.round(daily.temperature_2m_min[idx])
@@ -231,16 +237,7 @@
 
     const itemsHtml = visibleAlerts.map(alert => {
       const severityClass = `severity-${escapeHtml(String(alert.severity || 'unknown').toLowerCase())}`;
-      let metaText = '';
-      if (alert.expires) {
-        const expDate = new Date(alert.expires);
-        if (!Number.isNaN(expDate.getTime())) {
-          const dayOpts = { weekday: 'short' };
-          if (tz) dayOpts.timeZone = tz;
-          const dayLabel = expDate.toLocaleDateString('en-US', dayOpts);
-          metaText = `Until ${dayLabel} ${formatEventTime(expDate, tz)}`;
-        }
-      }
+      const metaText = formatAlertExpiry(alert.expires, tz);
       return `
         <div class="weather-alert-item ${severityClass}" title="${escapeHtml(alert.headline || alert.event)}">
           <div class="weather-alert-event">${escapeHtml(alert.event)}</div>
@@ -258,16 +255,8 @@
   const RADAR_TILE_SIZE = 256;
   const RADAR_ZOOM = 8;
 
-  function latLonToWorldPixel(lat, lon, zoom) {
-    const scale = RADAR_TILE_SIZE * Math.pow(2, zoom);
-    const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
-    const rad = (clampedLat * Math.PI) / 180;
-    const x = ((lon + 180) / 360) * scale;
-    const y = (0.5 - Math.log((1 + Math.sin(rad)) / (1 - Math.sin(rad))) / (4 * Math.PI)) * scale;
-    return { x, y };
-  }
-
   let isRadarActive = false;
+  let radarResizeTimer = null;
 
   function renderRadarTiles(lat, lon) {
     const container = document.getElementById('radar-map');
@@ -275,31 +264,17 @@
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || Math.round(window.innerHeight * 0.66);
-    const maxTile = Math.pow(2, RADAR_ZOOM);
-    const center = latLonToWorldPixel(lat, lon, RADAR_ZOOM);
-
-    const topLeftX = center.x - width / 2;
-    const topLeftY = center.y - height / 2;
-    const minTileX = Math.floor(topLeftX / RADAR_TILE_SIZE);
-    const maxTileX = Math.floor((topLeftX + width) / RADAR_TILE_SIZE);
-    const minTileY = Math.max(0, Math.floor(topLeftY / RADAR_TILE_SIZE));
-    const maxTileY = Math.min(maxTile - 1, Math.floor((topLeftY + height) / RADAR_TILE_SIZE));
-
-    const cacheBust = Math.floor(Date.now() / (5 * 60 * 1000));
+    const tiles = computeRadarTileGrid(lat, lon, width, height, RADAR_ZOOM, RADAR_TILE_SIZE);
+    const cacheBust = Math.floor(Date.now() / RADAR_REFRESH_INTERVAL_MS);
     const baseTiles = [];
     const overlayTiles = [];
 
-    for (let ty = minTileY; ty <= maxTileY; ty++) {
-      for (let tx = minTileX; tx <= maxTileX; tx++) {
-        const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
-        const left = Math.round(tx * RADAR_TILE_SIZE - topLeftX);
-        const top = Math.round(ty * RADAR_TILE_SIZE - topLeftY);
-        const baseUrl = `https://tile.openstreetmap.org/${RADAR_ZOOM}/${wrappedX}/${ty}.png`;
-        const radarUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/${RADAR_ZOOM}/${wrappedX}/${ty}.png?t=${cacheBust}`;
+    for (const tile of tiles) {
+      const baseUrl = `https://tile.openstreetmap.org/${RADAR_ZOOM}/${tile.x}/${tile.y}.png`;
+      const radarUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/${RADAR_ZOOM}/${tile.x}/${tile.y}.png?t=${cacheBust}`;
 
-        baseTiles.push(`<img class="radar-tile" src="${baseUrl}" alt="" style="left:${left}px;top:${top}px;" referrerpolicy="no-referrer">`);
-        overlayTiles.push(`<img class="radar-tile" src="${radarUrl}" alt="" style="left:${left}px;top:${top}px;" referrerpolicy="no-referrer">`);
-      }
+      baseTiles.push(`<img class="radar-tile" src="${baseUrl}" alt="" style="left:${tile.left}px;top:${tile.top}px;" referrerpolicy="no-referrer">`);
+      overlayTiles.push(`<img class="radar-tile" src="${radarUrl}" alt="" style="left:${tile.left}px;top:${tile.top}px;" referrerpolicy="no-referrer">`);
     }
 
     container.innerHTML = `
@@ -352,14 +327,7 @@
     const container = document.getElementById('today-events-section');
     if (!container) return;
 
-    const { startMs, endMs } = getZonedDayBoundsMs(
-      todayParts.year,
-      todayParts.month,
-      todayParts.day,
-      tz
-    );
-    const todayEvents = getEventsForDay(parsedEvents, startMs, endMs)
-      .filter(ev => ev.isAllDay || ev.startMs > nowMs);
+    const todayEvents = getUpcomingTodayEvents(parsedEvents, todayParts, tz, nowMs);
 
     if (todayEvents.length === 0) {
       container.innerHTML = '<div class="today-events-empty">No upcoming events today</div>';
@@ -431,7 +399,7 @@
         ? formatZonedDate(y, m, d, { month: 'short', day: 'numeric' })
         : String(d);
 
-      const dayEvents = getEventsForDay(parsedEvents, dayStartMs, dayEndMs);
+      const dayEvents = getEventsForDay(parsedEvents, dayStartMs, dayEndMs, dayKey);
       const visibleEvents = dayEvents.slice(0, MAX_EVENTS_PER_DAY);
       const overflowCount = dayEvents.length - visibleEvents.length;
 
@@ -475,7 +443,7 @@
       if (!api || !api.getCalendarEvents) {
         throw new Error('Calendar API unavailable');
       }
-      const data = await api.getCalendarEvents();
+      const data = await api.getCalendarEvents(activeTimeZone || undefined);
       renderCalendar(data);
       hasCalendarData = true;
     } catch (error) {
@@ -513,8 +481,12 @@
       }
     }
     if (dateText !== lastDateText) {
+      const hadPreviousDate = lastDateText !== '';
       document.getElementById('full-date').textContent = dateText;
       lastDateText = dateText;
+      if (hadPreviousDate) {
+        loadCalendar();
+      }
     }
   }
 
@@ -714,11 +686,21 @@
       });
 
       window.addEventListener('resize', () => {
+        if (!isRadarActive) return;
+        clearTimeout(radarResizeTimer);
+        radarResizeTimer = setTimeout(() => {
+          if (!isRadarActive) return;
+          const cfg = getConfig();
+          renderRadarTiles(Number(cfg.lat), Number(cfg.lon));
+        }, RADAR_RESIZE_DEBOUNCE_MS);
+      });
+
+      setInterval(() => {
         if (isRadarActive) {
           const cfg = getConfig();
           renderRadarTiles(Number(cfg.lat), Number(cfg.lon));
         }
-      });
+      }, RADAR_REFRESH_INTERVAL_MS);
 
       setInterval(() => {
         loadWeather();

@@ -1,6 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 const ical = require('node-ical');
+const {
+  isValidTimeZone,
+  getZonedDateParts,
+  getZonedDayBoundsMs
+} = require('./dashboard-utils');
 
 const FETCH_TIMEOUT_MS = 15000;
 
@@ -15,9 +20,35 @@ const CALENDAR_COLORS = [
 
 /**
  * Compute the 2-week window starting Monday 00:00:00 of the current week
- * through Sunday 23:59:59.999 of next week.
+ * through Sunday 23:59:59.999 of next week in the target time zone (or local OS TZ).
  */
-function getTwoWeekRange(referenceDate = new Date()) {
+function getTwoWeekRange(referenceDate = new Date(), timeZone) {
+  if (isValidTimeZone(timeZone)) {
+    const parts = getZonedDateParts(referenceDate, timeZone);
+    const day = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+    const diffToMonday = day === 0 ? -6 : 1 - day;
+    const mondayUtc = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + diffToMonday));
+    const sundayUtc = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + diffToMonday + 13));
+
+    const start = new Date(
+      getZonedDayBoundsMs(
+        mondayUtc.getUTCFullYear(),
+        mondayUtc.getUTCMonth() + 1,
+        mondayUtc.getUTCDate(),
+        timeZone
+      ).startMs
+    );
+    const end = new Date(
+      getZonedDayBoundsMs(
+        sundayUtc.getUTCFullYear(),
+        sundayUtc.getUTCMonth() + 1,
+        sundayUtc.getUTCDate(),
+        timeZone
+      ).endMs
+    );
+    return { start, end };
+  }
+
   const day = referenceDate.getDay(); // 0 = Sun, 1 = Mon, ...
   const diffToMonday = day === 0 ? -6 : 1 - day;
   const start = new Date(
@@ -139,14 +170,31 @@ function extractEventsFromICS(parsedICS, source, start, end) {
       const isAllDay = Boolean(occ.isFullDay || item.datetype === 'date' || item.start?.dateOnly);
       const occEnd = occ.end && !Number.isNaN(occ.end.getTime()) ? occ.end : occ.start;
       const startIso = occ.start.toISOString();
+      let startDayKey;
+      let endDayKey;
+      if (isAllDay) {
+        startDayKey =
+          occ.start.getFullYear() * 10000 +
+          (occ.start.getMonth() + 1) * 100 +
+          occ.start.getDate();
+        const inclusiveEnd = occEnd.getTime() > occ.start.getTime()
+          ? new Date(occEnd.getTime() - 1)
+          : occ.start;
+        endDayKey =
+          inclusiveEnd.getFullYear() * 10000 +
+          (inclusiveEnd.getMonth() + 1) * 100 +
+          inclusiveEnd.getDate();
+      }
 
       events.push({
         id: `${source.name}-${item.uid || item.summary || ''}-${startIso}`,
+        hasUid: Boolean(item.uid),
         summary: item.summary || '(No title)',
         start: startIso,
         end: occEnd.toISOString(),
         startMs: occ.start.getTime(),
         isAllDay,
+        ...(isAllDay ? { startDayKey, endDayKey } : {}),
         calendarName: source.name,
         color: source.color
       });
@@ -172,8 +220,8 @@ async function fetchRemoteICS(url) {
 /**
  * Load and merge events from all configured iCal files and URLs.
  */
-async function loadCalendarEvents(calendarsDir) {
-  const { start, end } = getTwoWeekRange();
+async function loadCalendarEvents(calendarsDir, timeZone) {
+  const { start, end } = getTwoWeekRange(new Date(), timeZone);
   const sources = getCalendarSources(calendarsDir);
 
   const results = await Promise.allSettled(
@@ -186,13 +234,20 @@ async function loadCalendarEvents(calendarsDir) {
   );
 
   const rawEvents = [];
+  const seenUidEventIds = new Set();
   const mergedSources = new Map();
 
   sources.forEach((source, idx) => {
     const res = results[idx];
     const ok = res.status === 'fulfilled';
     if (ok) {
-      rawEvents.push(...res.value);
+      for (const ev of res.value) {
+        if (ev.hasUid) {
+          if (seenUidEventIds.has(ev.id)) continue;
+          seenUidEventIds.add(ev.id);
+        }
+        rawEvents.push(ev);
+      }
     } else {
       console.error(`Failed to load calendar "${source.name}":`, res.reason);
     }
@@ -219,7 +274,7 @@ async function loadCalendarEvents(calendarsDir) {
     return a.summary.localeCompare(b.summary);
   });
 
-  const events = rawEvents.map(({ startMs: _startMs, ...event }) => event);
+  const events = rawEvents.map(({ startMs: _startMs, hasUid: _hasUid, ...event }) => event);
 
   return {
     rangeStart: start.toISOString(),

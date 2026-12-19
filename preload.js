@@ -39,7 +39,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     weatherEffectsLightweight: parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, true),
     forceWeatherEffect: String(process.env.FORCE_WEATHER_EFFECT || '').trim().toLowerCase()
   },
-  getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events'),
+  getCalendarEvents: (timeZone) => ipcRenderer.invoke('calendar:get-events', timeZone),
   getWeatherAlerts: () => ipcRenderer.invoke('weather:get-alerts'),
   getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album'),
   getNightGallery: () => ipcRenderer.invoke('photos:get-night-gallery')
