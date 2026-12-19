@@ -172,3 +172,138 @@ test('loadCalendarEvents loads local files, sorts all-day before timed, and stri
     Object.assign(process.env, savedEnv);
   }
 });
+
+test('getCalendarSources shares color and display name for duplicate calendar names', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-dashboard-dup-'));
+  fs.writeFileSync(path.join(tmpDir, 'Family.ics'), '');
+
+  const prevEnv = {
+    CALENDAR_URLS: process.env.CALENDAR_URLS,
+    CALENDAR_1: process.env.CALENDAR_1,
+    CALENDAR_2: process.env.CALENDAR_2
+  };
+
+  delete process.env.CALENDAR_URLS;
+  process.env.CALENDAR_1 = 'family|https://example.com/family-2.ics';
+  process.env.CALENDAR_2 = 'Work|https://example.com/work.ics';
+
+  try {
+    const sources = getCalendarSources(tmpDir);
+    assert.equal(sources.length, 3);
+    assert.deepEqual(sources.map(s => s.name), ['Family', 'Family', 'Work']);
+    assert.equal(sources[0].color, sources[1].color);
+    assert.notEqual(sources[0].color, sources[2].color);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('loadCalendarEvents merges sources with the same name into one legend entry and combines events', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-dashboard-merge-'));
+  const { start } = getTwoWeekRange();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = `${start.getFullYear()}${pad(start.getMonth() + 1)}${pad(start.getDate())}`;
+
+  const makeIcs = (uid, summary, hour) => [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `SUMMARY:${summary}`,
+    `DTSTART:${dateStr}T${pad(hour)}0000Z`,
+    `DTEND:${dateStr}T${pad(hour + 1)}0000Z`,
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  fs.writeFileSync(path.join(tmpDir, 'Family.ics'), makeIcs('e1', 'Event A', 9), 'utf8');
+
+  const savedEnv = {};
+  for (const key of Object.keys(process.env)) {
+    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  }
+  process.env.CALENDAR_1 = 'family|https://example.com/family-2.ics';
+  const origFromURL = ical.async.fromURL;
+  ical.async.fromURL = async () => ical.sync.parseICS(makeIcs('e2', 'Event B', 10));
+
+  try {
+    const result = await loadCalendarEvents(tmpDir);
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.sources[0].name, 'Family');
+    assert.equal(result.sources[0].ok, true);
+    assert.equal(result.events.length, 2);
+    assert.deepEqual(
+      result.events.map(e => e.summary),
+      ['Event A', 'Event B']
+    );
+    assert.equal(result.events[0].color, result.events[1].color);
+    assert.equal(result.events[0].color, result.sources[0].color);
+  } finally {
+    ical.async.fromURL = origFromURL;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const key of Object.keys(process.env)) {
+      if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, savedEnv);
+  }
+});
+
+test('loadCalendarEvents marks merged source ok=false if any source with that name fails', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-dashboard-merge-fail-'));
+  const { start } = getTwoWeekRange();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = `${start.getFullYear()}${pad(start.getMonth() + 1)}${pad(start.getDate())}`;
+
+  const icsText = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:e1',
+    'SUMMARY:Local Event',
+    `DTSTART:${dateStr}T090000Z`,
+    `DTEND:${dateStr}T100000Z`,
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  fs.writeFileSync(path.join(tmpDir, 'Family.ics'), icsText, 'utf8');
+
+  const savedEnv = {};
+  for (const key of Object.keys(process.env)) {
+    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  }
+  process.env.CALENDAR_1 = 'Family|https://example.com/broken.ics';
+  const origFromURL = ical.async.fromURL;
+  ical.async.fromURL = async () => {
+    throw new Error('network error');
+  };
+
+  try {
+    const result = await loadCalendarEvents(tmpDir);
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.sources[0].name, 'Family');
+    assert.equal(result.sources[0].ok, false);
+    assert.deepEqual(result.events.map(e => e.summary), ['Local Event']);
+  } finally {
+    ical.async.fromURL = origFromURL;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const key of Object.keys(process.env)) {
+      if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, savedEnv);
+  }
+});

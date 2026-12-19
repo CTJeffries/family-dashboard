@@ -95,10 +95,21 @@ function getCalendarSources(calendarsDir) {
     }
   }
 
-  return sources.map((src, idx) => ({
-    ...src,
-    color: CALENDAR_COLORS[idx % CALENDAR_COLORS.length]
-  }));
+  const nameColors = new Map();
+  const displayNames = new Map();
+
+  return sources.map((src) => {
+    const key = src.name.trim().toLowerCase();
+    if (!nameColors.has(key)) {
+      nameColors.set(key, CALENDAR_COLORS[nameColors.size % CALENDAR_COLORS.length]);
+      displayNames.set(key, src.name.trim());
+    }
+    return {
+      ...src,
+      name: displayNames.get(key),
+      color: nameColors.get(key)
+    };
+  });
 }
 
 /**
@@ -175,15 +186,32 @@ async function loadCalendarEvents(calendarsDir) {
   );
 
   const rawEvents = [];
-  const sourceStatus = sources.map((source, idx) => {
+  const mergedSources = new Map();
+
+  sources.forEach((source, idx) => {
     const res = results[idx];
-    if (res.status === 'fulfilled') {
+    const ok = res.status === 'fulfilled';
+    if (ok) {
       rawEvents.push(...res.value);
-      return { name: source.name, color: source.color, type: source.type, ok: true };
+    } else {
+      console.error(`Failed to load calendar "${source.name}":`, res.reason);
     }
-    console.error(`Failed to load calendar "${source.name}":`, res.reason);
-    return { name: source.name, color: source.color, type: source.type, ok: false };
+
+    const key = source.name.toLowerCase();
+    const existing = mergedSources.get(key);
+    if (existing) {
+      existing.ok = existing.ok && ok;
+    } else {
+      mergedSources.set(key, {
+        name: source.name,
+        color: source.color,
+        type: source.type,
+        ok
+      });
+    }
   });
+
+  const sourceStatus = Array.from(mergedSources.values());
 
   rawEvents.sort((a, b) => {
     if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
