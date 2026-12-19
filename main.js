@@ -5,6 +5,7 @@ loadEnvFile(path.join(__dirname, '.env'));
 
 const { app, BrowserWindow, ipcMain, powerSaveBlocker } = require('electron');
 const { loadCalendarEvents } = require('./calendar');
+const { fetchWeatherAlerts } = require('./weather-alerts');
 const {
   GOOGLE_PHOTOS_PW_PATTERN,
   fetchGooglePhotosAlbum,
@@ -23,6 +24,10 @@ const isKiosk = !isDevFlag && (
 
 if (process.argv.includes('--night-mode')) {
   process.env.FORCE_NIGHT_MODE = 'true';
+}
+
+if (process.argv.includes('--radar')) {
+  process.env.FORCE_RADAR = 'true';
 }
 
 const weatherEffectArg = process.argv.find(arg => arg.startsWith('--weather-effect='));
@@ -205,6 +210,9 @@ app.whenReady().then(() => {
 
   ipcMain.handle('calendar:get-events', () => {
     return loadCalendarEvents(path.join(__dirname, 'calendars'));
+  });
+  ipcMain.handle('weather:get-alerts', () => {
+    return fetchWeatherAlerts(process.env.LATITUDE, process.env.LONGITUDE);
   });
   ipcMain.handle('photos:get-album', () => {
     return loadFullPhotosAlbum(process.env.GOOGLE_PHOTOS_ALBUM_URL);

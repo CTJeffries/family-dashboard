@@ -5,6 +5,7 @@
   "main": "main.js",
   "scripts": {
     "build": "electron-builder --dir",
+    "dev": "node dev.js",
     "start": "electron main.js",
     "start:kiosk": "electron main.js --kiosk",
     "start:windowed": "DEBUG=electron:* electron .",

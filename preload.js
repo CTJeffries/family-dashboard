@@ -34,11 +34,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ),
     fadeTransitions: parseBoolean(process.env.FADE_TRANSITIONS, false),
     forceNightMode: parseBoolean(process.env.FORCE_NIGHT_MODE, false),
+    forceRadar: parseBoolean(process.env.FORCE_RADAR, false),
     weatherEffects: parseBoolean(process.env.WEATHER_EFFECTS, true),
     weatherEffectsLightweight: parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, true),
     forceWeatherEffect: String(process.env.FORCE_WEATHER_EFFECT || '').trim().toLowerCase()
   },
   getCalendarEvents: () => ipcRenderer.invoke('calendar:get-events'),
+  getWeatherAlerts: () => ipcRenderer.invoke('weather:get-alerts'),
   getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album'),
   getNightGallery: () => ipcRenderer.invoke('photos:get-night-gallery')
 });

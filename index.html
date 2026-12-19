@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Family Dashboard</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com; connect-src https://api.open-meteo.com;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com https://tile.openstreetmap.org https://mesonet.agron.iastate.edu; connect-src https://api.open-meteo.com;">
   <link rel="stylesheet" href="styles.css">
   <script defer src="dashboard-utils.js"></script>
   <script defer src="renderer.js"></script>
@@ -20,6 +20,14 @@
       <div class="bg-slide-main"></div>
     </div>
   </div>
+  <div id="radar-background" class="radar-background" aria-hidden="true">
+    <div id="radar-map" class="radar-map"></div>
+    <div class="radar-legend" aria-hidden="true">
+      <span class="radar-legend-label">Light</span>
+      <span class="radar-legend-bar"></span>
+      <span class="radar-legend-label">Severe</span>
+    </div>
+  </div>
   <div id="weather-effects" class="weather-effects" aria-hidden="true"></div>
 
   <div class="app-container">
@@ -32,6 +40,12 @@
       <div id="today-weather-section" class="today-weather-section">
         <div id="weather-placeholder"></div>
       </div>
+    </div>
+
+    <!-- Middle section (33.33%: today's events on left, active weather alerts on right) -->
+    <div class="middle-section">
+      <div id="today-events-section" class="today-events-section"></div>
+      <div id="weather-alerts-section" class="weather-alerts-section"></div>
     </div>
 
     <!-- Forecast section (1/6 of screen, directly above calendar) -->

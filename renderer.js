@@ -20,6 +20,8 @@
   const WEATHER_TIMEOUT_MS = 10000;
   const DATA_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
   const MAX_EVENTS_PER_DAY = 4;
+  const MAX_TODAY_EVENTS = 8;
+  const MAX_WEATHER_ALERTS = 4;
   const NIGHT_GALLERY_LOOKAHEAD = 5;
   const RAIN_DROP_COUNT = 32;
   const LIGHTWEIGHT_RAIN_DROP_COUNT = 16;
@@ -114,6 +116,8 @@
   let hasWeatherData = false;
   let activeTimeZone = null;
   let lastCalendarData = null;
+  let lastParsedEvents = null;
+  let lastWeatherAlerts = null;
 
   async function loadWeather() {
     const weatherPlaceholder = document.getElementById('weather-placeholder');
@@ -157,6 +161,9 @@
         updateNightMode();
         if (lastCalendarData) {
           renderCalendar(lastCalendarData);
+        }
+        if (lastWeatherAlerts) {
+          renderWeatherAlerts(lastWeatherAlerts);
         }
       }
       renderWeatherEffects(resolveWeatherEffect(current.weather_code, getConfig()));
@@ -208,9 +215,175 @@
     }
   }
 
+  function renderWeatherAlerts(alerts) {
+    lastWeatherAlerts = alerts;
+    const container = document.getElementById('weather-alerts-section');
+    if (!container) return;
+
+    if (!Array.isArray(alerts) || alerts.length === 0) {
+      container.innerHTML = '';
+      return;
+    }
+
+    const tz = activeTimeZone || undefined;
+    const visibleAlerts = alerts.slice(0, MAX_WEATHER_ALERTS);
+    const overflowCount = alerts.length - visibleAlerts.length;
+
+    const itemsHtml = visibleAlerts.map(alert => {
+      const severityClass = `severity-${escapeHtml(String(alert.severity || 'unknown').toLowerCase())}`;
+      let metaText = '';
+      if (alert.expires) {
+        const expDate = new Date(alert.expires);
+        if (!Number.isNaN(expDate.getTime())) {
+          const dayOpts = { weekday: 'short' };
+          if (tz) dayOpts.timeZone = tz;
+          const dayLabel = expDate.toLocaleDateString('en-US', dayOpts);
+          metaText = `Until ${dayLabel} ${formatEventTime(expDate, tz)}`;
+        }
+      }
+      return `
+        <div class="weather-alert-item ${severityClass}" title="${escapeHtml(alert.headline || alert.event)}">
+          <div class="weather-alert-event">${escapeHtml(alert.event)}</div>
+          ${metaText ? `<div class="weather-alert-meta">${escapeHtml(metaText)}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    const moreHtml = overflowCount > 0
+      ? `<div class="weather-alerts-more">+${overflowCount} more</div>`
+      : '';
+
+    container.innerHTML = `${itemsHtml}${moreHtml}`;
+  }
+
+  const RADAR_TILE_SIZE = 256;
+  const RADAR_ZOOM = 8;
+
+  function latLonToWorldPixel(lat, lon, zoom) {
+    const scale = RADAR_TILE_SIZE * Math.pow(2, zoom);
+    const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+    const rad = (clampedLat * Math.PI) / 180;
+    const x = ((lon + 180) / 360) * scale;
+    const y = (0.5 - Math.log((1 + Math.sin(rad)) / (1 - Math.sin(rad))) / (4 * Math.PI)) * scale;
+    return { x, y };
+  }
+
+  let isRadarActive = false;
+
+  function renderRadarTiles(lat, lon) {
+    const container = document.getElementById('radar-map');
+    if (!container) return;
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || Math.round(window.innerHeight * 0.66);
+    const maxTile = Math.pow(2, RADAR_ZOOM);
+    const center = latLonToWorldPixel(lat, lon, RADAR_ZOOM);
+
+    const topLeftX = center.x - width / 2;
+    const topLeftY = center.y - height / 2;
+    const minTileX = Math.floor(topLeftX / RADAR_TILE_SIZE);
+    const maxTileX = Math.floor((topLeftX + width) / RADAR_TILE_SIZE);
+    const minTileY = Math.max(0, Math.floor(topLeftY / RADAR_TILE_SIZE));
+    const maxTileY = Math.min(maxTile - 1, Math.floor((topLeftY + height) / RADAR_TILE_SIZE));
+
+    const cacheBust = Math.floor(Date.now() / (5 * 60 * 1000));
+    const baseTiles = [];
+    const overlayTiles = [];
+
+    for (let ty = minTileY; ty <= maxTileY; ty++) {
+      for (let tx = minTileX; tx <= maxTileX; tx++) {
+        const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
+        const left = Math.round(tx * RADAR_TILE_SIZE - topLeftX);
+        const top = Math.round(ty * RADAR_TILE_SIZE - topLeftY);
+        const baseUrl = `https://tile.openstreetmap.org/${RADAR_ZOOM}/${wrappedX}/${ty}.png`;
+        const radarUrl = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/${RADAR_ZOOM}/${wrappedX}/${ty}.png?t=${cacheBust}`;
+
+        baseTiles.push(`<img class="radar-tile" src="${baseUrl}" alt="" style="left:${left}px;top:${top}px;" referrerpolicy="no-referrer">`);
+        overlayTiles.push(`<img class="radar-tile" src="${radarUrl}" alt="" style="left:${left}px;top:${top}px;" referrerpolicy="no-referrer">`);
+      }
+    }
+
+    container.innerHTML = `
+      <div class="radar-tile-layer is-base">${baseTiles.join('')}</div>
+      <div class="radar-tile-layer is-overlay">${overlayTiles.join('')}</div>
+      <div class="radar-center-pin"></div>`;
+  }
+
+  function updateRadarBackground(isSevere) {
+    const container = document.getElementById('radar-map');
+    if (!container) return;
+
+    const cfg = getConfig();
+    const numLat = Number(cfg.lat);
+    const numLon = Number(cfg.lon);
+    const hasValidCoords =
+      cfg.lat !== '' && cfg.lat != null && cfg.lon !== '' && cfg.lon != null &&
+      Number.isFinite(numLat) && Number.isFinite(numLon);
+
+    const active = Boolean((isSevere || cfg.forceRadar) && hasValidCoords);
+    isRadarActive = active;
+    document.body.classList.toggle('has-severe-radar', active);
+
+    if (active) {
+      renderRadarTiles(numLat, numLon);
+    } else if (container.innerHTML !== '') {
+      container.innerHTML = '';
+    }
+  }
+
+  async function loadWeatherAlerts() {
+    try {
+      const api = getAPI();
+      if (!api || !api.getWeatherAlerts) return;
+      const result = await api.getWeatherAlerts();
+      if (result && result.ok) {
+        renderWeatherAlerts(result.alerts);
+        updateRadarBackground(Boolean(result.hasSevereAlert));
+      }
+    } catch (error) {
+      console.error('Weather alerts load error:', error);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Calendar
   // ---------------------------------------------------------------------------
+
+  function renderTodayEvents(parsedEvents, todayParts, tz, nowMs = Date.now()) {
+    const container = document.getElementById('today-events-section');
+    if (!container) return;
+
+    const { startMs, endMs } = getZonedDayBoundsMs(
+      todayParts.year,
+      todayParts.month,
+      todayParts.day,
+      tz
+    );
+    const todayEvents = getEventsForDay(parsedEvents, startMs, endMs)
+      .filter(ev => ev.isAllDay || ev.startMs > nowMs);
+
+    if (todayEvents.length === 0) {
+      container.innerHTML = '<div class="today-events-empty">No upcoming events today</div>';
+      return;
+    }
+
+    const visibleEvents = todayEvents.slice(0, MAX_TODAY_EVENTS);
+    const overflowCount = todayEvents.length - visibleEvents.length;
+
+    const itemsHtml = visibleEvents.map(ev => {
+      const timeLabel = ev.isAllDay ? 'All day' : formatEventTime(ev.startDate, tz);
+      return `
+        <div class="today-event-item" style="border-left-color:${escapeHtml(ev.color)};">
+          <span class="today-event-time">${escapeHtml(timeLabel)}</span>
+          <span class="today-event-summary">${escapeHtml(ev.summary)}</span>
+        </div>`;
+    }).join('');
+
+    const moreHtml = overflowCount > 0
+      ? `<div class="today-events-more">+${overflowCount} more</div>`
+      : '';
+
+    container.innerHTML = `${itemsHtml}${moreHtml}`;
+  }
 
   function renderCalendar(data) {
     lastCalendarData = data;
@@ -239,6 +412,8 @@
 
     const weekdayHtml = WEEKDAYS.map(d => `<div class="weekday-label">${d}</div>`).join('');
     const parsedEvents = parseCalendarEvents(data.events);
+    lastParsedEvents = parsedEvents;
+    renderTodayEvents(parsedEvents, todayParts, tz, now.getTime());
 
     const daysHtml = [];
     for (let i = 0; i < 14; i++) {
@@ -333,6 +508,9 @@
     if (clockText !== lastClockText) {
       document.getElementById('clock').textContent = clockText;
       lastClockText = clockText;
+      if (lastParsedEvents) {
+        renderTodayEvents(lastParsedEvents, getZonedDateParts(now, tz), tz, now.getTime());
+      }
     }
     if (dateText !== lastDateText) {
       document.getElementById('full-date').textContent = dateText;
@@ -516,13 +694,16 @@
       }
 
       renderWeatherEffects(resolveWeatherEffect(null, getConfig()));
+      updateRadarBackground(false);
       loadWeather();
+      loadWeatherAlerts();
       loadCalendar();
       loadPhotosSlideshow();
       updateNightMode();
 
       window.addEventListener('online', () => {
         loadWeather();
+        loadWeatherAlerts();
         loadCalendar();
         if (mainDeck.length === 0) {
           loadPhotosSlideshow();
@@ -532,8 +713,16 @@
         }
       });
 
+      window.addEventListener('resize', () => {
+        if (isRadarActive) {
+          const cfg = getConfig();
+          renderRadarTiles(Number(cfg.lat), Number(cfg.lon));
+        }
+      });
+
       setInterval(() => {
         loadWeather();
+        loadWeatherAlerts();
         loadCalendar();
       }, DATA_REFRESH_INTERVAL_MS);
 
