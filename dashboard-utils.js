@@ -186,7 +186,101 @@
     return hours * 60 + mins;
   }
 
-  function isNightModeNow(config, now = new Date()) {
+  function isValidTimeZone(timeZone) {
+    if (!timeZone || typeof timeZone !== 'string') return false;
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function getZonedDateParts(date = new Date(), timeZone) {
+    if (!isValidTimeZone(timeZone)) {
+      return {
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        day: date.getDate(),
+        hour: date.getHours(),
+        minute: date.getMinutes(),
+        second: date.getSeconds()
+      };
+    }
+
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(date);
+
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') {
+        map[part.type] = Number(part.value);
+      }
+    }
+    return {
+      year: map.year,
+      month: map.month,
+      day: map.day,
+      hour: map.hour === 24 ? 0 : map.hour,
+      minute: map.minute,
+      second: map.second
+    };
+  }
+
+  /**
+   * Return the UTC epoch ms offset (zonedAsUtc - actualUtc) for a given instant
+   * in an IANA time zone.
+   */
+  function getTimeZoneOffsetMs(utcMs, timeZone) {
+    const p = getZonedDateParts(new Date(utcMs), timeZone);
+    const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    return asUtc - utcMs;
+  }
+
+  /**
+   * Return UTC epoch ms bounds [00:00:00.000, 23:59:59.999] for a calendar date
+   * (month is 1-based) in the given IANA time zone (or local system time zone).
+   */
+  function getZonedDayBoundsMs(year, month, day, timeZone) {
+    if (!isValidTimeZone(timeZone)) {
+      const startMs = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
+      const endMs = new Date(year, month - 1, day, 23, 59, 59, 999).getTime();
+      return { startMs, endMs };
+    }
+
+    const toUtcMs = (h, m, s, ms) => {
+      const naiveUtc = Date.UTC(year, month - 1, day, h, m, s, ms);
+      const offset1 = getTimeZoneOffsetMs(naiveUtc, timeZone);
+      const candidate = naiveUtc - offset1;
+      const offset2 = getTimeZoneOffsetMs(candidate, timeZone);
+      return naiveUtc - offset2;
+    };
+
+    const startMs = toUtcMs(0, 0, 0, 0);
+    const nextDay = new Date(Date.UTC(year, month - 1, day + 1));
+    const nextNaiveUtc = Date.UTC(
+      nextDay.getUTCFullYear(),
+      nextDay.getUTCMonth(),
+      nextDay.getUTCDate(),
+      0, 0, 0, 0
+    );
+    const nOff1 = getTimeZoneOffsetMs(nextNaiveUtc, timeZone);
+    const nCand = nextNaiveUtc - nOff1;
+    const nOff2 = getTimeZoneOffsetMs(nCand, timeZone);
+    const endMs = (nextNaiveUtc - nOff2) - 1;
+
+    return { startMs, endMs };
+  }
+
+  function isNightModeNow(config, now = new Date(), timeZone) {
     const cfg = config || {};
     if (cfg.forceNightMode) return true;
     const startMins = parseTimeToMinutes(cfg.nightModeStart);
@@ -194,15 +288,17 @@
     if (startMins === null || endMins === null || startMins === endMins) {
       return false;
     }
-    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const parts = getZonedDateParts(now, timeZone);
+    const nowMins = parts.hour * 60 + parts.minute;
     if (startMins > endMins) {
       return nowMins >= startMins || nowMins < endMins;
     }
     return nowMins >= startMins && nowMins < endMins;
   }
 
-  function formatEventTime(date) {
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  function formatEventTime(date, timeZone) {
+    const parts = getZonedDateParts(date, timeZone);
+    return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
   }
 
   function parseCalendarEvents(events) {
@@ -340,6 +436,9 @@
     getWeatherEffect,
     resolveWeatherEffect,
     parseTimeToMinutes,
+    isValidTimeZone,
+    getZonedDateParts,
+    getZonedDayBoundsMs,
     isNightModeNow,
     formatEventTime,
     parseCalendarEvents,

@@ -10,6 +10,9 @@ const {
   getWeatherEffect,
   resolveWeatherEffect,
   parseTimeToMinutes,
+  isValidTimeZone,
+  getZonedDateParts,
+  getZonedDayBoundsMs,
   isNightModeNow,
   formatEventTime,
   parseCalendarEvents,
@@ -227,4 +230,39 @@ test('selectNightGalleryBatch aborts cleanly if shouldContinue returns false mid
   );
 
   assert.equal(batch, null);
+});
+
+test('timezone helpers validate zones, extract zoned parts, and compute day bounds', () => {
+  assert.equal(isValidTimeZone('America/Chicago'), true);
+  assert.equal(isValidTimeZone('Invalid/Zone'), false);
+  assert.equal(isValidTimeZone(''), false);
+
+  // 2026-12-19T05:30:00Z is 2026-12-18 23:30 in America/Chicago (UTC-6)
+  // and 2026-12-19 00:30 in America/New_York (UTC-5)
+  const instant = new Date('2026-12-19T05:30:00.000Z');
+  assert.deepEqual(getZonedDateParts(instant, 'America/Chicago'), {
+    year: 2026,
+    month: 12,
+    day: 18,
+    hour: 23,
+    minute: 30,
+    second: 0
+  });
+  assert.equal(formatEventTime(instant, 'America/Chicago'), '23:30');
+  assert.equal(formatEventTime(instant, 'America/New_York'), '00:30');
+
+  const cfg = { nightModeStart: '22:00', nightModeEnd: '06:00' };
+  // 2026-12-19T03:30:00Z is 21:30 CST (not night) and 22:30 EST (night)
+  const evening = new Date('2026-12-19T03:30:00.000Z');
+  assert.equal(isNightModeNow(cfg, evening, 'America/Chicago'), false);
+  assert.equal(isNightModeNow(cfg, evening, 'America/New_York'), true);
+
+  // 2026-12-19 in America/Chicago (CST, UTC-6): 06:00Z to next day 05:59:59.999Z
+  const bounds = getZonedDayBoundsMs(2026, 12, 19, 'America/Chicago');
+  assert.equal(new Date(bounds.startMs).toISOString(), '2026-12-19T06:00:00.000Z');
+  assert.equal(new Date(bounds.endMs).toISOString(), '2026-12-20T05:59:59.999Z');
+
+  // Invalid timezone gracefully falls back to local date without throwing
+  const fallback = getZonedDateParts(instant, 'Not/A_Zone');
+  assert.equal(fallback.hour, instant.getHours());
 });

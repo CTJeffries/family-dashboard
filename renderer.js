@@ -5,6 +5,9 @@
     escapeHtml,
     getWeatherIcon,
     resolveWeatherEffect,
+    isValidTimeZone,
+    getZonedDateParts,
+    getZonedDayBoundsMs,
     isNightModeNow,
     formatEventTime,
     parseCalendarEvents,
@@ -109,6 +112,8 @@
   // ---------------------------------------------------------------------------
 
   let hasWeatherData = false;
+  let activeTimeZone = null;
+  let lastCalendarData = null;
 
   async function loadWeather() {
     const weatherPlaceholder = document.getElementById('weather-placeholder');
@@ -146,6 +151,14 @@
       }
 
       const { current, daily } = data;
+      if (isValidTimeZone(data.timezone) && data.timezone !== activeTimeZone) {
+        activeTimeZone = data.timezone;
+        updateClock();
+        updateNightMode();
+        if (lastCalendarData) {
+          renderCalendar(lastCalendarData);
+        }
+      }
       renderWeatherEffects(resolveWeatherEffect(current.weather_code, getConfig()));
       const icon = getWeatherIcon(current.weather_code, current.is_day !== 0);
       const tempF = Math.round(current.temperature_2m);
@@ -200,14 +213,23 @@
   // ---------------------------------------------------------------------------
 
   function renderCalendar(data) {
+    lastCalendarData = data;
     const calendarSection = document.getElementById('calendar-section');
     const rangeStart = new Date(data.rangeStart);
     const rangeEnd = new Date(data.rangeEnd);
     const now = new Date();
-    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    const tz = activeTimeZone || undefined;
 
-    const titleStart = rangeStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const titleEnd = rangeEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const todayParts = getZonedDateParts(now, tz);
+    const todayKey = todayParts.year * 10000 + todayParts.month * 100 + todayParts.day;
+    const startParts = getZonedDateParts(rangeStart, tz);
+    const endParts = getZonedDateParts(rangeEnd, tz);
+
+    const formatZonedDate = (y, m, d, opts) =>
+      new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
+
+    const titleStart = formatZonedDate(startParts.year, startParts.month, startParts.day, { month: 'short', day: 'numeric' });
+    const titleEnd = formatZonedDate(endParts.year, endParts.month, endParts.day, { month: 'short', day: 'numeric' });
 
     const legendHtml = (data.sources || []).map(src => `
       <span class="legend-item" title="${src.ok ? 'Loaded' : 'Failed to load'}">
@@ -220,15 +242,19 @@
 
     const daysHtml = [];
     for (let i = 0; i < 14; i++) {
-      const dayStart = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate() + i, 0, 0, 0, 0);
-      const dayStartMs = dayStart.getTime();
-      const dayEndMs = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate() + i, 23, 59, 59, 999).getTime();
-      const isToday = dayStartMs === todayMs;
-      const isPast = dayStartMs < todayMs;
+      const iterDate = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day + i));
+      const y = iterDate.getUTCFullYear();
+      const m = iterDate.getUTCMonth() + 1;
+      const d = iterDate.getUTCDate();
+      const dayKey = y * 10000 + m * 100 + d;
 
-      const dayLabel = (i === 0 || dayStart.getDate() === 1)
-        ? dayStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-        : String(dayStart.getDate());
+      const { startMs: dayStartMs, endMs: dayEndMs } = getZonedDayBoundsMs(y, m, d, tz);
+      const isToday = dayKey === todayKey;
+      const isPast = dayKey < todayKey;
+
+      const dayLabel = (i === 0 || d === 1)
+        ? formatZonedDate(y, m, d, { month: 'short', day: 'numeric' })
+        : String(d);
 
       const dayEvents = getEventsForDay(parsedEvents, dayStartMs, dayEndMs);
       const visibleEvents = dayEvents.slice(0, MAX_EVENTS_PER_DAY);
@@ -237,7 +263,7 @@
       const eventsHtml = visibleEvents.map(ev => {
         const timePart = ev.isAllDay
           ? ''
-          : `<span class="calendar-event-time">${formatEventTime(ev.startDate)}</span>`;
+          : `<span class="calendar-event-time">${formatEventTime(ev.startDate, tz)}</span>`;
         return `<div class="calendar-event${ev.isAllDay ? ' is-all-day' : ''}" style="border-left-color:${escapeHtml(ev.color)};">${timePart}${escapeHtml(ev.summary)}</div>`;
       }).join('');
 
@@ -294,12 +320,15 @@
 
   function updateClock() {
     const now = new Date();
-    const clockText = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const dateText = now.toLocaleDateString('en-US', {
+    const tz = activeTimeZone || undefined;
+    const clockText = formatEventTime(now, tz);
+    const dateOptions = {
       weekday: 'long',
       month: 'long',
       year: 'numeric'
-    });
+    };
+    if (tz) dateOptions.timeZone = tz;
+    const dateText = now.toLocaleDateString('en-US', dateOptions);
 
     if (clockText !== lastClockText) {
       document.getElementById('clock').textContent = clockText;
@@ -465,7 +494,7 @@
   }
 
   function updateNightMode() {
-    const active = isNightModeNow(getConfig());
+    const active = isNightModeNow(getConfig(), new Date(), activeTimeZone || undefined);
     if (active === lastNightModeState) return;
     lastNightModeState = active;
     document.body.classList.toggle('is-night-mode', active);
