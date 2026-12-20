@@ -90,11 +90,13 @@ test('preload exposes defaults when env vars are missing or invalid', async () =
   await exposedApi.getWeatherAlerts();
   await exposedApi.getPhotosAlbum();
   await exposedApi.getNightGallery();
+  await exposedApi.getPhotoHeaderBrightness('placeholder-background.jpg', 0.5625);
   assert.deepEqual(invokedCalls, [
     { channel: 'calendar:get-events', args: ['America/Chicago'] },
     { channel: 'weather:get-alerts', args: [] },
     { channel: 'photos:get-album', args: [] },
-    { channel: 'photos:get-night-gallery', args: [] }
+    { channel: 'photos:get-night-gallery', args: [] },
+    { channel: 'photos:get-header-brightness', args: ['placeholder-background.jpg', 0.5625] }
   ]);
 });
 

@@ -506,10 +506,37 @@
   let slideshowTimer = null;
   let isStartingSlideshow = false;
   let isAdvancingSlideshow = false;
+  let slideRequestId = 0;
+
+  function applyHeaderBackdrop(brightness) {
+    const clockSection = document.getElementById('clock-section');
+    const weatherSection = document.getElementById('today-weather-section');
+    if (clockSection) {
+      clockSection.classList.toggle('is-bright-bg', Boolean(brightness && brightness.clockBright));
+    }
+    if (weatherSection) {
+      weatherSection.classList.toggle('is-bright-bg', Boolean(brightness && brightness.weatherBright));
+    }
+  }
+
+  function fetchHeaderBrightness(url) {
+    const api = getAPI();
+    if (!api || !api.getPhotoHeaderBrightness) {
+      return Promise.resolve(null);
+    }
+    const aspect = window.innerHeight > 0 ? window.innerWidth / window.innerHeight : 9 / 16;
+    return api.getPhotoHeaderBrightness(url, aspect).catch(() => null);
+  }
 
   async function showSlide(url) {
+    const requestId = ++slideRequestId;
     try {
-      const { isLandscape } = await preloadImage(url);
+      const [{ isLandscape }, brightness] = await Promise.all([
+        preloadImage(url),
+        fetchHeaderBrightness(url)
+      ]);
+      if (requestId !== slideRequestId) return;
+
       const nextSlot = activeSlideSlot === 'a' ? 'b' : 'a';
       const nextEl = document.getElementById(`bg-slide-${nextSlot}`);
       const prevEl = document.getElementById(`bg-slide-${activeSlideSlot}`);
@@ -521,6 +548,7 @@
       nextEl.classList.add('is-active');
       prevEl.classList.remove('is-active');
       activeSlideSlot = nextSlot;
+      applyHeaderBackdrop(brightness);
       console.log(`Main slide (${isLandscape ? 'landscape' : 'portrait'})`);
     } catch (err) {
       console.warn(err.message);
@@ -667,6 +695,9 @@
 
       renderWeatherEffects(resolveWeatherEffect(null, getConfig()));
       updateRadarBackground(false);
+      fetchHeaderBrightness(FALLBACK_BG).then((brightness) => {
+        if (slideRequestId === 0) applyHeaderBackdrop(brightness);
+      });
       loadWeather();
       loadWeatherAlerts();
       loadCalendar();

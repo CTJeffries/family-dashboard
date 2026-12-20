@@ -1,15 +1,18 @@
+const fs = require('fs');
 const path = require('path');
 const { loadEnvFile } = require('./env');
 
 loadEnvFile(path.join(__dirname, '.env'));
 
-const { app, BrowserWindow, ipcMain, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, powerSaveBlocker } = require('electron');
 const { loadCalendarEvents } = require('./calendar');
 const { fetchWeatherAlerts } = require('./weather-alerts');
 const {
   GOOGLE_PHOTOS_PW_PATTERN,
   fetchGooglePhotosAlbum,
-  normalizePhotoUrls
+  normalizePhotoUrls,
+  toThumbnailPhotoUrl,
+  analyzeHeaderBrightness
 } = require('./photos');
 
 const SCRAPER_LOAD_TIMEOUT_MS = 30000;
@@ -191,6 +194,79 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
   }
 }
 
+const PHOTO_BRIGHTNESS_TIMEOUT_MS = 8000;
+const PHOTO_BRIGHTNESS_CACHE_LIMIT = 500;
+const ALLOWED_PHOTO_HOST_REGEX = /^([a-z0-9-]+\.)*googleusercontent\.com$/i;
+const photoBrightnessCache = new Map();
+
+async function getPhotoHeaderBrightness(imageUrl, viewportAspect) {
+  const defaultResult = { clockBright: false, weatherBright: false };
+  if (typeof imageUrl !== 'string' || !imageUrl.trim()) {
+    return defaultResult;
+  }
+
+  const aspect = Number.isFinite(viewportAspect) && viewportAspect > 0
+    ? viewportAspect
+    : 9 / 16;
+  const cacheKey = `${imageUrl}|${aspect.toFixed(2)}`;
+  if (photoBrightnessCache.has(cacheKey)) {
+    return photoBrightnessCache.get(cacheKey);
+  }
+
+  try {
+    let img = null;
+    if (/^https?:\/\//i.test(imageUrl)) {
+      const parsed = new URL(imageUrl);
+      if (parsed.protocol !== 'https:' || !ALLOWED_PHOTO_HOST_REGEX.test(parsed.hostname)) {
+        return defaultResult;
+      }
+
+      const sampleUrl = toThumbnailPhotoUrl(imageUrl, 128);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), PHOTO_BRIGHTNESS_TIMEOUT_MS);
+      try {
+        const res = await fetch(sampleUrl, { signal: controller.signal });
+        if (!res.ok) return defaultResult;
+        const buf = Buffer.from(await res.arrayBuffer());
+        img = nativeImage.createFromBuffer(buf);
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } else {
+      const resolved = path.resolve(__dirname, imageUrl);
+      const rel = path.relative(__dirname, resolved);
+      if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(resolved)) {
+        return defaultResult;
+      }
+      img = nativeImage.createFromPath(resolved);
+    }
+
+    if (!img || img.isEmpty()) {
+      return defaultResult;
+    }
+
+    const origSize = img.getSize();
+    const targetWidth = Math.min(64, Math.max(1, origSize.width));
+    const resized = origSize.width > targetWidth
+      ? img.resize({ width: targetWidth, quality: 'good' })
+      : img;
+    const size = resized.getSize();
+    const result = analyzeHeaderBrightness(resized.toBitmap(), size.width, size.height, {
+      viewportAspect: aspect
+    });
+
+    if (photoBrightnessCache.size >= PHOTO_BRIGHTNESS_CACHE_LIMIT) {
+      const oldestKey = photoBrightnessCache.keys().next().value;
+      photoBrightnessCache.delete(oldestKey);
+    }
+    photoBrightnessCache.set(cacheKey, result);
+    return result;
+  } catch (err) {
+    console.warn('Could not analyze photo header brightness:', err.message);
+    return defaultResult;
+  }
+}
+
 async function loadFullPhotosAlbum(albumUrl) {
   const result = await fetchGooglePhotosAlbum(albumUrl);
   if (result.configured && result.hasMore && result.finalUrl) {
@@ -219,6 +295,9 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('photos:get-night-gallery', () => {
     return loadFullPhotosAlbum(process.env.NIGHT_GALLERY_ALBUM_URL);
+  });
+  ipcMain.handle('photos:get-header-brightness', (_event, imageUrl, viewportAspect) => {
+    return getPhotoHeaderBrightness(imageUrl, viewportAspect);
   });
 
   createWindow();

@@ -4,7 +4,10 @@ const {
   normalizePhotoUrls,
   extractPhotoUrlsFromHtml,
   hasMorePagesInHtml,
-  fetchGooglePhotosAlbum
+  fetchGooglePhotosAlbum,
+  toThumbnailPhotoUrl,
+  computeCoverCropBox,
+  analyzeHeaderBrightness
 } = require('../photos');
 
 test('normalizePhotoUrls deduplicates, strips size suffixes, and appends =s3840', () => {
@@ -94,4 +97,86 @@ test('fetchGooglePhotosAlbum parses photos, pagination, finalUrl, and HTTP error
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('toThumbnailPhotoUrl rewrites googleusercontent size suffixes and preserves other URLs', () => {
+  assert.equal(
+    toThumbnailPhotoUrl('https://lh3.googleusercontent.com/pw/ABC123=s3840', 128),
+    'https://lh3.googleusercontent.com/pw/ABC123=s128'
+  );
+  assert.equal(
+    toThumbnailPhotoUrl('https://lh3.googleusercontent.com/pw/ABC123', 64),
+    'https://lh3.googleusercontent.com/pw/ABC123=s64'
+  );
+  assert.equal(toThumbnailPhotoUrl('placeholder-background.jpg', 128), 'placeholder-background.jpg');
+  assert.equal(toThumbnailPhotoUrl('', 128), '');
+});
+
+test('computeCoverCropBox calculates centered horizontal and vertical cover crops', () => {
+  // Wide 2:1 image in 1:1 container -> crops 25% off left and right
+  const wideCrop = computeCoverCropBox(200, 100, 1);
+  assert.equal(wideCrop.x0, 0.25);
+  assert.equal(wideCrop.x1, 0.75);
+  assert.equal(wideCrop.y0, 0);
+  assert.equal(wideCrop.y1, 1);
+
+  // Tall 1:2 image in 1:1 container -> crops 25% off top and bottom
+  const tallCrop = computeCoverCropBox(100, 200, 1);
+  assert.equal(tallCrop.x0, 0);
+  assert.equal(tallCrop.x1, 1);
+  assert.equal(tallCrop.y0, 0.25);
+  assert.equal(tallCrop.y1, 0.75);
+});
+
+test('analyzeHeaderBrightness independently detects bright clock and weather regions', () => {
+  // 16x32 portrait bitmap (matches 9:16 closely):
+  // Top-left quadrant is bright white, top-right is dark, bottom is bright white
+  const w = 16;
+  const h = 32;
+  const bitmap = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const isTopHalf = y < 10;
+      const isLeftHalf = x < w / 2;
+      const val = (!isTopHalf || isLeftHalf) ? 240 : 20;
+      bitmap[idx] = val;     // B
+      bitmap[idx + 1] = val; // G
+      bitmap[idx + 2] = val; // R
+      bitmap[idx + 3] = 255; // A
+    }
+  }
+
+  const split = analyzeHeaderBrightness(bitmap, w, h, { viewportAspect: 0.5 });
+  assert.equal(split.clockBright, true);
+  assert.equal(split.weatherBright, false);
+  assert.ok(split.clockLuminance > 0.9);
+  assert.ok(split.weatherLuminance < 0.15);
+
+  // Landscape photo whose outer cropped edges are bright, but visible center is dark
+  const lw = 40;
+  const lh = 20;
+  const landBitmap = Buffer.alloc(lw * lh * 4);
+  for (let y = 0; y < lh; y++) {
+    for (let x = 0; x < lw; x++) {
+      const idx = (y * lw + x) * 4;
+      const inCenter = x >= 10 && x < 30;
+      const val = inCenter ? 25 : 250;
+      landBitmap[idx] = val;
+      landBitmap[idx + 1] = val;
+      landBitmap[idx + 2] = val;
+      landBitmap[idx + 3] = 255;
+    }
+  }
+  const landResult = analyzeHeaderBrightness(landBitmap, lw, lh, { viewportAspect: 9 / 16 });
+  assert.equal(landResult.clockBright, false);
+  assert.equal(landResult.weatherBright, false);
+
+  // Invalid / empty buffer returns safe defaults
+  assert.deepEqual(analyzeHeaderBrightness(null, 0, 0), {
+    clockBright: false,
+    weatherBright: false,
+    clockLuminance: 0,
+    weatherLuminance: 0
+  });
 });

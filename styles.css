@@ -352,6 +352,11 @@ body.fade-transitions .night-gallery-slide {
   transition: opacity 1.5s ease-in-out;
 }
 
+body.fade-transitions .clock-section,
+body.fade-transitions .today-weather-section {
+  transition: background-color 1.5s ease, backdrop-filter 1.5s ease;
+}
+
 /* Night mode */
 body.is-night-mode .bg-slideshow,
 body.is-night-mode .radar-background,
@@ -551,15 +556,30 @@ body.is-night-mode.has-night-gallery .night-gallery-section {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding: calc(var(--u) * 1) calc(var(--u) * 1.5);
+  align-self: start;
+  padding: calc(var(--u) * 1.2) calc(var(--u) * 2);
 }
 
 .clock-section {
   align-items: flex-start;
+  justify-self: start;
 }
 
 .today-weather-section {
   align-items: flex-end;
+  justify-self: end;
+}
+
+.clock-section.is-bright-bg,
+.today-weather-section.is-bright-bg {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(calc(var(--u) * 0.8));
+}
+
+body.has-severe-radar .clock-section.is-bright-bg,
+body.has-severe-radar .today-weather-section.is-bright-bg {
+  background: transparent;
+  backdrop-filter: none;
 }
 
 .clock {

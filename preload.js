@@ -42,5 +42,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getCalendarEvents: (timeZone) => ipcRenderer.invoke('calendar:get-events', timeZone),
   getWeatherAlerts: () => ipcRenderer.invoke('weather:get-alerts'),
   getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album'),
-  getNightGallery: () => ipcRenderer.invoke('photos:get-night-gallery')
+  getNightGallery: () => ipcRenderer.invoke('photos:get-night-gallery'),
+  getPhotoHeaderBrightness: (imageUrl, viewportAspect) =>
+    ipcRenderer.invoke('photos:get-header-brightness', imageUrl, viewportAspect)
 });
