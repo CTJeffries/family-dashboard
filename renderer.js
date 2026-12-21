@@ -24,7 +24,6 @@
   const DATA_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
   const RADAR_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
   const RADAR_RESIZE_DEBOUNCE_MS = 150;
-  const MAX_EVENTS_PER_DAY = 4;
   const MAX_TODAY_EVENTS = 8;
   const MAX_WEATHER_ALERTS = 4;
   const NIGHT_GALLERY_LOOKAHEAD = 5;
@@ -353,6 +352,40 @@
     container.innerHTML = `${itemsHtml}${moreHtml}`;
   }
 
+  function fitCalendarDayEvents() {
+    const containers = document.querySelectorAll('.calendar-events');
+    for (const container of containers) {
+      const eventEls = Array.from(container.querySelectorAll('.calendar-event'));
+      const moreEl = container.querySelector('.calendar-more');
+      if (!moreEl || eventEls.length === 0) continue;
+
+      // Reset to show all events and hide the overflow indicator
+      for (const el of eventEls) {
+        el.classList.remove('is-hidden');
+      }
+      moreEl.classList.add('is-hidden');
+
+      if (container.clientHeight <= 0 || container.scrollHeight <= container.clientHeight + 1) {
+        continue;
+      }
+
+      // Hide trailing events until the visible events + "+N more" indicator fit cleanly
+      moreEl.classList.remove('is-hidden');
+      let hiddenCount = 0;
+      for (let i = eventEls.length - 1; i >= 0; i--) {
+        eventEls[i].classList.add('is-hidden');
+        hiddenCount++;
+        const visibleCount = eventEls.length - hiddenCount;
+        moreEl.textContent = visibleCount > 0
+          ? `+${hiddenCount} more`
+          : `${hiddenCount} event${hiddenCount === 1 ? '' : 's'}`;
+        if (container.scrollHeight <= container.clientHeight + 1) {
+          break;
+        }
+      }
+    }
+  }
+
   function renderCalendar(data) {
     lastCalendarData = data;
     const calendarSection = document.getElementById('calendar-section');
@@ -400,18 +433,15 @@
         : String(d);
 
       const dayEvents = getEventsForDay(parsedEvents, dayStartMs, dayEndMs, dayKey);
-      const visibleEvents = dayEvents.slice(0, MAX_EVENTS_PER_DAY);
-      const overflowCount = dayEvents.length - visibleEvents.length;
-
-      const eventsHtml = visibleEvents.map(ev => {
+      const eventsHtml = dayEvents.map(ev => {
         const timePart = ev.isAllDay
           ? ''
           : `<span class="calendar-event-time">${formatEventTime(ev.startDate, tz)}</span>`;
         return `<div class="calendar-event${ev.isAllDay ? ' is-all-day' : ''}" style="border-left-color:${escapeHtml(ev.color)};">${timePart}${escapeHtml(ev.summary)}</div>`;
       }).join('');
 
-      const moreHtml = overflowCount > 0
-        ? `<div class="calendar-more">+${overflowCount} more</div>`
+      const moreHtml = dayEvents.length > 0
+        ? '<div class="calendar-more is-hidden"></div>'
         : '';
 
       daysHtml.push(`
@@ -428,6 +458,7 @@
       </div>
       <div class="calendar-weekdays">${weekdayHtml}</div>
       <div class="calendar-grid">${daysHtml.join('')}</div>`;
+    fitCalendarDayEvents();
   }
 
   let hasCalendarData = false;
@@ -717,12 +748,13 @@
       });
 
       window.addEventListener('resize', () => {
-        if (!isRadarActive) return;
         clearTimeout(radarResizeTimer);
         radarResizeTimer = setTimeout(() => {
-          if (!isRadarActive) return;
-          const cfg = getConfig();
-          renderRadarTiles(Number(cfg.lat), Number(cfg.lon));
+          fitCalendarDayEvents();
+          if (isRadarActive) {
+            const cfg = getConfig();
+            renderRadarTiles(Number(cfg.lat), Number(cfg.lon));
+          }
         }, RADAR_RESIZE_DEBOUNCE_MS);
       });
 
