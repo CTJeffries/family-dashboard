@@ -6,6 +6,7 @@ const {
   getZonedDateParts,
   getZonedDayBoundsMs
 } = require('./dashboard-utils');
+const { buildUSHolidaysICS } = require('./holidays');
 
 const FETCH_TIMEOUT_MS = 15000;
 
@@ -84,7 +85,21 @@ function parseEnvCalendarEntry(rawEntry, fallbackName) {
 }
 
 /**
- * Discover all configured calendar sources from calendars/*.ics and env vars.
+ * Check whether the built-in US Holidays calendar is enabled via env (defaults to true).
+ */
+function isHolidaysCalendarEnabled(value = process.env.US_HOLIDAYS) {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return true;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return true;
+}
+
+/**
+ * Discover all configured calendar sources from calendars/*.ics, env vars,
+ * and the optional built-in US Holidays calendar.
  */
 function getCalendarSources(calendarsDir) {
   const sources = [];
@@ -124,6 +139,11 @@ function getCalendarSources(calendarsDir) {
     if (parsed) {
       sources.push({ type: 'url', name: parsed.name, target: parsed.url });
     }
+  }
+
+  // 4. Built-in US Holidays calendar (controlled by US_HOLIDAYS, defaults to true)
+  if (isHolidaysCalendarEnabled()) {
+    sources.push({ type: 'builtin', name: 'Holidays', target: 'us-holidays' });
   }
 
   const nameColors = new Map();
@@ -226,9 +246,15 @@ async function loadCalendarEvents(calendarsDir, timeZone) {
 
   const results = await Promise.allSettled(
     sources.map(async (source) => {
-      const parsed = source.type === 'file'
-        ? await ical.async.parseFile(source.target)
-        : await fetchRemoteICS(source.target);
+      let parsed;
+      if (source.type === 'file') {
+        parsed = await ical.async.parseFile(source.target);
+      } else if (source.type === 'builtin' && source.target === 'us-holidays') {
+        const icsText = buildUSHolidaysICS(start.getFullYear() - 1, end.getFullYear() + 1, timeZone);
+        parsed = ical.sync.parseICS(icsText);
+      } else {
+        parsed = await fetchRemoteICS(source.target);
+      }
       return extractEventsFromICS(parsed, source, start, end);
     })
   );
@@ -287,6 +313,7 @@ async function loadCalendarEvents(calendarsDir, timeZone) {
 module.exports = {
   getTwoWeekRange,
   parseEnvCalendarEntry,
+  isHolidaysCalendarEnabled,
   getCalendarSources,
   extractEventsFromICS,
   loadCalendarEvents

@@ -7,6 +7,7 @@ const ical = require('node-ical');
 const {
   getTwoWeekRange,
   parseEnvCalendarEntry,
+  isHolidaysCalendarEnabled,
   getCalendarSources,
   extractEventsFromICS,
   loadCalendarEvents
@@ -67,13 +68,15 @@ test('getCalendarSources discovers local .ics files and numbered env vars in num
     CALENDAR_URLS: process.env.CALENDAR_URLS,
     CALENDAR_1: process.env.CALENDAR_1,
     CALENDAR_2: process.env.CALENDAR_2,
-    CALENDAR_10: process.env.CALENDAR_10
+    CALENDAR_10: process.env.CALENDAR_10,
+    US_HOLIDAYS: process.env.US_HOLIDAYS
   };
 
   process.env.CALENDAR_URLS = 'Shared|https://example.com/shared.ics';
   process.env.CALENDAR_10 = 'Ten|https://example.com/10.ics';
   process.env.CALENDAR_2 = 'Two|https://example.com/2.ics';
   process.env.CALENDAR_1 = 'One|https://example.com/1.ics';
+  process.env.US_HOLIDAYS = 'false';
 
   try {
     const sources = getCalendarSources(tmpDir);
@@ -166,11 +169,12 @@ test('loadCalendarEvents loads local files, sorts all-day before timed, and stri
 
   const savedEnv = {};
   for (const key of Object.keys(process.env)) {
-    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+    if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
   }
+  process.env.US_HOLIDAYS = 'false';
 
   try {
     const result = await loadCalendarEvents(tmpDir);
@@ -183,6 +187,7 @@ test('loadCalendarEvents loads local files, sorts all-day before timed, and stri
     assert.equal('startMs' in result.events[0], false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env.US_HOLIDAYS;
     Object.assign(process.env, savedEnv);
   }
 });
@@ -194,12 +199,14 @@ test('getCalendarSources shares color and display name for duplicate calendar na
   const prevEnv = {
     CALENDAR_URLS: process.env.CALENDAR_URLS,
     CALENDAR_1: process.env.CALENDAR_1,
-    CALENDAR_2: process.env.CALENDAR_2
+    CALENDAR_2: process.env.CALENDAR_2,
+    US_HOLIDAYS: process.env.US_HOLIDAYS
   };
 
   delete process.env.CALENDAR_URLS;
   process.env.CALENDAR_1 = 'family|https://example.com/family-2.ics';
   process.env.CALENDAR_2 = 'Work|https://example.com/work.ics';
+  process.env.US_HOLIDAYS = 'false';
 
   try {
     const sources = getCalendarSources(tmpDir);
@@ -238,12 +245,13 @@ test('loadCalendarEvents merges sources with the same name into one legend entry
 
   const savedEnv = {};
   for (const key of Object.keys(process.env)) {
-    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+    if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
   }
   process.env.CALENDAR_1 = 'family|https://example.com/family-2.ics';
+  process.env.US_HOLIDAYS = 'false';
   const origFromURL = ical.async.fromURL;
   ical.async.fromURL = async () => ical.sync.parseICS(makeIcs('e2', 'Event B', 10));
 
@@ -264,7 +272,7 @@ test('loadCalendarEvents merges sources with the same name into one legend entry
     ical.async.fromURL = origFromURL;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     for (const key of Object.keys(process.env)) {
-      if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+      if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
         delete process.env[key];
       }
     }
@@ -294,12 +302,13 @@ test('loadCalendarEvents marks merged source ok=false if any source with that na
 
   const savedEnv = {};
   for (const key of Object.keys(process.env)) {
-    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+    if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
   }
   process.env.CALENDAR_1 = 'Family|https://example.com/broken.ics';
+  process.env.US_HOLIDAYS = 'false';
   const origFromURL = ical.async.fromURL;
   ical.async.fromURL = async () => {
     throw new Error('network error');
@@ -315,7 +324,7 @@ test('loadCalendarEvents marks merged source ok=false if any source with that na
     ical.async.fromURL = origFromURL;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     for (const key of Object.keys(process.env)) {
-      if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+      if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
         delete process.env[key];
       }
     }
@@ -345,12 +354,13 @@ test('loadCalendarEvents deduplicates identical UID events across merged same-na
 
   const savedEnv = {};
   for (const key of Object.keys(process.env)) {
-    if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+    if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
   }
   process.env.CALENDAR_1 = 'Family|https://example.com/family.ics';
+  process.env.US_HOLIDAYS = 'false';
   const origFromURL = ical.async.fromURL;
   ical.async.fromURL = async () => ical.sync.parseICS(sharedIcs);
 
@@ -363,7 +373,69 @@ test('loadCalendarEvents deduplicates identical UID events across merged same-na
     ical.async.fromURL = origFromURL;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     for (const key of Object.keys(process.env)) {
-      if (key === 'CALENDAR_URLS' || /^CALENDAR_\d+$/.test(key)) {
+      if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, savedEnv);
+  }
+});
+
+test('isHolidaysCalendarEnabled defaults to true and parses booleans case-insensitively', () => {
+  assert.equal(isHolidaysCalendarEnabled(undefined), true);
+  assert.equal(isHolidaysCalendarEnabled(''), true);
+  assert.equal(isHolidaysCalendarEnabled('   '), true);
+  assert.equal(isHolidaysCalendarEnabled('true'), true);
+  assert.equal(isHolidaysCalendarEnabled(' TRUE '), true);
+  assert.equal(isHolidaysCalendarEnabled('false'), false);
+  assert.equal(isHolidaysCalendarEnabled(' FALSE '), false);
+  assert.equal(isHolidaysCalendarEnabled('invalid'), true);
+});
+
+test('getCalendarSources includes Holidays by default and omits it when US_HOLIDAYS=false', () => {
+  const prevHolidays = process.env.US_HOLIDAYS;
+  const prevUrls = process.env.CALENDAR_URLS;
+  delete process.env.US_HOLIDAYS;
+  delete process.env.CALENDAR_URLS;
+
+  try {
+    const defaultSources = getCalendarSources(null);
+    const holidays = defaultSources.find(s => s.name === 'Holidays');
+    assert.ok(holidays);
+    assert.equal(holidays.type, 'builtin');
+    assert.ok(/^#[0-9a-f]{6}$/i.test(holidays.color));
+
+    process.env.US_HOLIDAYS = 'false';
+    const disabledSources = getCalendarSources(null);
+    assert.equal(disabledSources.find(s => s.name === 'Holidays'), undefined);
+  } finally {
+    if (prevHolidays === undefined) delete process.env.US_HOLIDAYS;
+    else process.env.US_HOLIDAYS = prevHolidays;
+    if (prevUrls === undefined) delete process.env.CALENDAR_URLS;
+    else process.env.CALENDAR_URLS = prevUrls;
+  }
+});
+
+test('loadCalendarEvents loads built-in Holidays calendar when US_HOLIDAYS is unset', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-dashboard-holidays-'));
+  const savedEnv = {};
+  for (const key of Object.keys(process.env)) {
+    if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  }
+
+  try {
+    const result = await loadCalendarEvents(tmpDir);
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.sources[0].name, 'Holidays');
+    assert.equal(result.sources[0].ok, true);
+    assert.ok(result.events.every(e => e.calendarName === 'Holidays' && e.isAllDay));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const key of Object.keys(process.env)) {
+      if (key === 'CALENDAR_URLS' || key === 'US_HOLIDAYS' || /^CALENDAR_\d+$/.test(key)) {
         delete process.env[key];
       }
     }

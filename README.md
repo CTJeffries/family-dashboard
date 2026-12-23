@@ -8,7 +8,7 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 - **Current Weather, 5-Day Forecast & NWS Alerts**: Powered by [Open-Meteo](https://open-meteo.com/) and the [NWS Alerts API](https://api.weather.gov/), refreshed every 15 minutes. Active alerts appear under today's weather, and `Severe`/`Extreme` alerts automatically replace the upper background photos with a live NEXRAD reflectivity radar centered on your coordinates.
 - **Responsive Portrait Layout**: Uses viewport-width (`1vw`) scaling so the UI scales cleanly from the 540×960 development window to a 4K portrait display.
 - **Google Photos Background Slideshow**: Cycles through photos from a shared Google Photos album link in `.env` (cropped to fit the window with a smooth crossfade, falling back to the local forest image).
-- **Calendar & Today's Upcoming Events**: Two-week view (Monday–Sunday, this week and next) plus an upcoming-events list for today under the clock, powered by local `.ics` files in `calendars/` and/or private iCal feed URLs in `.env`, refreshed every 15 minutes. Multiple calendars with the same name are automatically merged under one color and legend entry.
+- **Calendar & Today's Upcoming Events**: Two-week view (Monday–Sunday, this week and next) plus an upcoming-events list for today under the clock, powered by local `.ics` files in `calendars/` and/or private iCal feed URLs in `.env`, refreshed every 15 minutes. Multiple calendars with the same name are automatically merged under one color and legend entry. A built-in **Holidays** calendar with US federal holidays (including weekday observed dates), commonly celebrated US holidays, major religious holidays, and solstices/equinoxes is included by default (`US_HOLIDAYS=true`).
 - **Night Mode & Art Gallery**: Dims overall screen brightness between `NIGHT_MODE_START` and `NIGHT_MODE_END` (24-hour `HH:MM`) and optionally replaces the calendar with an art gallery slideshow from `NIGHT_GALLERY_ALBUM_URL` (displaying 1 landscape photo or 2 portrait photos side-by-side).
 
 ## Setup
@@ -28,6 +28,8 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
    # Optional: Google Calendar "Secret address in iCal format" URLs
    CALENDAR_1=Personal|https://calendar.google.com/calendar/ical/.../basic.ics
    CALENDAR_2=Work|https://calendar.google.com/calendar/ical/.../basic.ics
+   # Optional: Built-in US Holidays calendar (defaults to true)
+   US_HOLIDAYS=true
    # Optional: Google Photos shared album link & slideshow interval (seconds)
    GOOGLE_PHOTOS_ALBUM_URL=https://photos.app.goo.gl/...
    PHOTO_INTERVAL=30
