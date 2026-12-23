@@ -10,7 +10,7 @@ function loadPreloadWithEnv(envOverrides) {
     'LATITUDE', 'LONGITUDE', 'PHOTO_INTERVAL', 'PHOTO_INTERVAL_SECONDS',
     'NIGHT_MODE_START', 'NIGHT_MODE_END', 'NIGHT_GALLERY_INTERVAL',
     'NIGHT_GALLERY_INTERVAL_SECONDS', 'FADE_TRANSITIONS', 'FORCE_NIGHT_MODE',
-    'FORCE_RADAR', 'WEATHER_EFFECTS', 'WEATHER_EFFECTS_LIGHTWEIGHT', 'FORCE_WEATHER_EFFECT'
+    'FORCE_RADAR', 'WEATHER_EFFECTS', 'WEATHER_EFFECTS_LIGHTWEIGHT', 'WEATHER_EFFECTS_MODE', 'FORCE_WEATHER_EFFECT'
   ];
 
   for (const key of keys) {
@@ -83,6 +83,7 @@ test('preload exposes defaults when env vars are missing or invalid', async () =
     forceRadar: false,
     weatherEffects: true,
     weatherEffectsLightweight: false,
+    weatherEffectsMode: 'normal',
     forceWeatherEffect: ''
   });
 
@@ -128,6 +129,30 @@ test('preload parses valid config values and boolean flags', () => {
     forceRadar: true,
     weatherEffects: false,
     weatherEffectsLightweight: true,
+    weatherEffectsMode: 'light',
     forceWeatherEffect: 'fog'
   });
+});
+
+test('preload resolves WEATHER_EFFECTS_MODE for normal, pi, light, and fallback', () => {
+  assert.equal(
+    loadPreloadWithEnv({ WEATHER_EFFECTS_MODE: 'pi' }).exposedApi.config.weatherEffectsMode,
+    'pi'
+  );
+  assert.equal(
+    loadPreloadWithEnv({ WEATHER_EFFECTS_MODE: ' PI ', WEATHER_EFFECTS_LIGHTWEIGHT: 'true' }).exposedApi.config.weatherEffectsMode,
+    'pi'
+  );
+  assert.equal(
+    loadPreloadWithEnv({ WEATHER_EFFECTS_MODE: 'lightweight' }).exposedApi.config.weatherEffectsMode,
+    'light'
+  );
+  assert.equal(
+    loadPreloadWithEnv({ WEATHER_EFFECTS_MODE: 'normal', WEATHER_EFFECTS_LIGHTWEIGHT: 'true' }).exposedApi.config.weatherEffectsMode,
+    'normal'
+  );
+  assert.equal(
+    loadPreloadWithEnv({ WEATHER_EFFECTS_MODE: 'unknown', WEATHER_EFFECTS_LIGHTWEIGHT: 'true' }).exposedApi.config.weatherEffectsMode,
+    'light'
+  );
 });

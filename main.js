@@ -38,6 +38,18 @@ if (weatherEffectArg) {
   process.env.FORCE_WEATHER_EFFECT = weatherEffectArg.slice('--weather-effect='.length);
 }
 
+const weatherEffectModeArg = process.argv.find(arg => arg.startsWith('--weather-effect-mode='));
+if (weatherEffectModeArg) {
+  process.env.WEATHER_EFFECTS_MODE = weatherEffectModeArg.slice('--weather-effect-mode='.length);
+}
+
+// Enable GPU compositing/rasterization (especially important on Raspberry Pi)
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+}
+
 let mainWindow = null;
 let powerSaveBlockerId = null;
 

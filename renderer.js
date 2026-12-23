@@ -5,6 +5,7 @@
     escapeHtml,
     getWeatherIcon,
     resolveWeatherEffect,
+    resolveWeatherEffectMode,
     isValidTimeZone,
     getZonedDateParts,
     getZonedDayBoundsMs,
@@ -76,20 +77,52 @@
     const container = document.getElementById('weather-effects');
     if (!container) return;
 
-    const lightweight = getConfig().weatherEffectsLightweight === true;
+    const mode = resolveWeatherEffectMode(getConfig());
+    const lightweight = mode === 'light';
+    const piMode = mode === 'pi';
     container.dataset.effect = normalized;
+    container.dataset.mode = mode;
     container.classList.toggle('is-lightweight', lightweight);
+    container.classList.toggle('is-pi', piMode);
 
     if (normalized === 'rain') {
-      container.innerHTML =
-        '<div class="rain-stage">' +
-        '<div class="rain-layer rain-layer-near"></div>' +
-        (lightweight ? '' : '<div class="rain-layer rain-layer-far"></div>') +
-        '</div>';
+      if (piMode) {
+        container.innerHTML =
+          '<div class="weather-band weather-band-top">' +
+            '<div class="rain-stage">' +
+              '<div class="rain-layer rain-layer-near"></div>' +
+              '<div class="rain-layer rain-layer-far"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="weather-band weather-band-bottom">' +
+            '<div class="rain-stage">' +
+              '<div class="rain-layer rain-layer-near"></div>' +
+              '<div class="rain-layer rain-layer-far"></div>' +
+            '</div>' +
+          '</div>';
+      } else {
+        container.innerHTML =
+          '<div class="rain-stage">' +
+          '<div class="rain-layer rain-layer-near"></div>' +
+          (lightweight ? '' : '<div class="rain-layer rain-layer-far"></div>') +
+          '</div>';
+      }
     } else if (normalized === 'snow') {
-      container.innerHTML =
-        '<div class="snow-layer snow-layer-near"></div>' +
-        (lightweight ? '' : '<div class="snow-layer snow-layer-far"></div>');
+      if (piMode) {
+        container.innerHTML =
+          '<div class="weather-band weather-band-top">' +
+            '<div class="snow-layer snow-layer-near"></div>' +
+            '<div class="snow-layer snow-layer-far"></div>' +
+          '</div>' +
+          '<div class="weather-band weather-band-bottom">' +
+            '<div class="snow-layer snow-layer-near"></div>' +
+            '<div class="snow-layer snow-layer-far"></div>' +
+          '</div>';
+      } else {
+        container.innerHTML =
+          '<div class="snow-layer snow-layer-near"></div>' +
+          (lightweight ? '' : '<div class="snow-layer snow-layer-far"></div>');
+      }
     } else if (normalized === 'fog') {
       container.innerHTML =
         '<div class="fog-veil"></div>' +

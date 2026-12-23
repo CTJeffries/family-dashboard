@@ -194,10 +194,14 @@ body.has-severe-radar .weather-effects {
   display: none;
 }
 
-/* Ambient weather effects overlay (rain, snow, fog) */
+/* Ambient weather effects overlay (rain, snow, fog) — limited to the area
+   above the calendar / night photo gallery (matching .radar-background) */
 .weather-effects {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 34%;
   z-index: 3;
   pointer-events: none;
   overflow: hidden;
@@ -288,8 +292,8 @@ body.has-severe-radar .weather-effects {
   background: linear-gradient(
     to bottom,
     rgba(220, 230, 238, 0.12) 0%,
-    rgba(210, 222, 232, 0.18) 48%,
-    rgba(200, 214, 225, 0.06) 100%
+    rgba(210, 222, 232, 0.18) 52%,
+    rgba(200, 214, 225, 0) 100%
   );
 }
 
@@ -339,7 +343,58 @@ body.has-severe-radar .weather-effects {
   }
 }
 
-/* Optional lightweight weather mode (WEATHER_EFFECTS_LIGHTWEIGHT=true) */
+/* Pi weather mode (WEATHER_EFFECTS_MODE=pi): same multi-layer visuals as normal,
+   split into two seamlessly aligned 33vh bands across the upper 66vh weather area
+   so every composited texture stays well under the 4096px GPU max texture limit
+   on a 4K portrait display (2160x3840). */
+.weather-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 33vh;
+  overflow: hidden;
+  contain: strict;
+}
+
+.weather-band-top {
+  top: 0;
+}
+
+.weather-band-bottom {
+  top: 33vh;
+}
+
+.weather-effects.is-pi .rain-stage {
+  inset: auto;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  transform-origin: 0 0;
+  transform: rotate(10deg);
+  overflow: visible;
+}
+
+.weather-effects.is-pi .rain-layer {
+  left: 0;
+  right: auto;
+  bottom: auto;
+  top: calc(-18vw - var(--rain-tile));
+  width: calc(100vw + 6vh);
+  height: calc(33vh + 18vw + var(--rain-tile));
+}
+
+.weather-effects.is-pi .weather-band-bottom .rain-layer {
+  /* Align rotated tile phase with the top band across the 33vh seam:
+     dx = -33vh * sin(10deg), dy = -33vh * cos(10deg) */
+  background-position: calc(-33vh * 0.17364818) calc(-33vh * 0.98480775);
+}
+
+.weather-effects.is-pi .weather-band-bottom .snow-layer {
+  background-position: 0 -33vh;
+}
+
+/* Optional lightweight weather mode (WEATHER_EFFECTS_MODE=light or WEATHER_EFFECTS_LIGHTWEIGHT=true) */
 .weather-effects.is-lightweight .rain-layer-far,
 .weather-effects.is-lightweight .snow-layer-far {
   display: none;

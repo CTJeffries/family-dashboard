@@ -16,6 +16,19 @@ function parseBoolean(value, fallback = false) {
   return fallback;
 }
 
+function parseWeatherEffectsMode(value, lightweightFallback = false) {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (normalized === 'normal' || normalized === 'pi' || normalized === 'light') {
+    return normalized;
+  }
+  if (normalized === 'lightweight') {
+    return 'light';
+  }
+  return lightweightFallback ? 'light' : 'normal';
+}
+
+const weatherEffectsLightweight = parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, false);
+
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   version: process.versions.electron,
@@ -36,7 +49,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     forceNightMode: parseBoolean(process.env.FORCE_NIGHT_MODE, false),
     forceRadar: parseBoolean(process.env.FORCE_RADAR, false),
     weatherEffects: parseBoolean(process.env.WEATHER_EFFECTS, true),
-    weatherEffectsLightweight: parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, false),
+    weatherEffectsLightweight,
+    weatherEffectsMode: parseWeatherEffectsMode(process.env.WEATHER_EFFECTS_MODE, weatherEffectsLightweight),
     forceWeatherEffect: String(process.env.FORCE_WEATHER_EFFECT || '').trim().toLowerCase()
   },
   getCalendarEvents: (timeZone) => ipcRenderer.invoke('calendar:get-events', timeZone),

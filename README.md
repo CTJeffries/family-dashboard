@@ -59,7 +59,7 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
 - `npm test` — Run the unit test suite (`node --test`).
 - Pass `--night-mode` (e.g. `npm start -- --night-mode`) or set `FORCE_NIGHT_MODE=true` to force Night Mode on startup for testing.
 - Pass `--radar` (e.g. `npm run dev -- --radar`) or set `FORCE_RADAR=true` to force the NEXRAD reflectivity radar background on startup for testing.
-- Pass `--weather-effect=rain`, `--weather-effect=snow`, or `--weather-effect=fog` (e.g. `npm start -- --weather-effect=snow`) or set `FORCE_WEATHER_EFFECT` to preview ambient weather effects. Full multi-layer effects are enabled by default (`WEATHER_EFFECTS_LIGHTWEIGHT=false`); set `WEATHER_EFFECTS_LIGHTWEIGHT=true` for single-layer/static-fog mode or `WEATHER_EFFECTS=false` in `.env` to disable effects completely.
+- Pass `--weather-effect=rain`, `--weather-effect=snow`, or `--weather-effect=fog` (e.g. `npm start -- --weather-effect=snow`) or set `FORCE_WEATHER_EFFECT` to preview ambient weather effects. Choose a quality mode with `WEATHER_EFFECTS_MODE` (or `--weather-effect-mode=`): `normal` (default, full multi-layer), `pi` (same multi-layer visuals split into seamlessly aligned bands so every GPU texture stays under 4096 px at 4K), or `light` (single-layer/static fog; also enabled via legacy `WEATHER_EFFECTS_LIGHTWEIGHT=true`). Set `WEATHER_EFFECTS=false` in `.env` to disable effects completely.
 
 ## Requirements
 

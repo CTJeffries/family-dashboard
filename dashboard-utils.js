@@ -132,6 +132,7 @@
   }
 
   const VALID_WEATHER_EFFECTS = new Set(['rain', 'snow', 'fog']);
+  const VALID_WEATHER_EFFECT_MODES = new Set(['normal', 'pi', 'light']);
 
   function getWeatherIconKey(wmoCode, isDay = true) {
     if (!isDay && (wmoCode === 0 || wmoCode === 1)) {
@@ -173,6 +174,18 @@
       return 'none';
     }
     return getWeatherEffect(wmoCode);
+  }
+
+  function resolveWeatherEffectMode(config) {
+    const cfg = config || {};
+    const raw = String(cfg.weatherEffectsMode || '').trim().toLowerCase();
+    if (VALID_WEATHER_EFFECT_MODES.has(raw)) {
+      return raw;
+    }
+    if (raw === 'lightweight') {
+      return 'light';
+    }
+    return cfg.weatherEffectsLightweight === true ? 'light' : 'normal';
   }
 
   function parseTimeToMinutes(timeStr) {
@@ -548,6 +561,7 @@
     getWeatherIcon,
     getWeatherEffect,
     resolveWeatherEffect,
+    resolveWeatherEffectMode,
     parseTimeToMinutes,
     isValidTimeZone,
     getZonedDateParts,

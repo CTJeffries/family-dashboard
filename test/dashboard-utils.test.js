@@ -9,6 +9,7 @@ const {
   getWeatherIcon,
   getWeatherEffect,
   resolveWeatherEffect,
+  resolveWeatherEffectMode,
   parseTimeToMinutes,
   isValidTimeZone,
   getZonedDateParts,
@@ -79,6 +80,19 @@ test('getWeatherEffect and resolveWeatherEffect map rain, snow, fog, overrides, 
   assert.equal(resolveWeatherEffect(61, { weatherEffects: false }), 'none');
   assert.equal(resolveWeatherEffect(0, { weatherEffects: false, forceWeatherEffect: 'SNOW' }), 'snow');
   assert.equal(resolveWeatherEffect(71, { weatherEffects: true, forceWeatherEffect: 'invalid' }), 'snow');
+});
+
+test('resolveWeatherEffectMode resolves normal, pi, light, and legacy lightweight fallback', () => {
+  assert.equal(resolveWeatherEffectMode({}), 'normal');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'normal' }), 'normal');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'pi' }), 'pi');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: ' PI ' }), 'pi');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'light' }), 'light');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'lightweight' }), 'light');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsLightweight: true }), 'light');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'pi', weatherEffectsLightweight: true }), 'pi');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'invalid', weatherEffectsLightweight: true }), 'light');
+  assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'invalid' }), 'normal');
 });
 
 test('parseTimeToMinutes parses valid 24h times and rejects invalid input', () => {
