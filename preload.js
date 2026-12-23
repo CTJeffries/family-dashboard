@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     forceNightMode: parseBoolean(process.env.FORCE_NIGHT_MODE, false),
     forceRadar: parseBoolean(process.env.FORCE_RADAR, false),
     weatherEffects: parseBoolean(process.env.WEATHER_EFFECTS, true),
-    weatherEffectsLightweight: parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, true),
+    weatherEffectsLightweight: parseBoolean(process.env.WEATHER_EFFECTS_LIGHTWEIGHT, false),
     forceWeatherEffect: String(process.env.FORCE_WEATHER_EFFECT || '').trim().toLowerCase()
   },
   getCalendarEvents: (timeZone) => ipcRenderer.invoke('calendar:get-events', timeZone),

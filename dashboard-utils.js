@@ -186,13 +186,30 @@
     return hours * 60 + mins;
   }
 
+  const MAX_INTL_CACHE_SIZE = 32;
+  const validTimeZoneCache = new Map();
+  const zonedPartsFormatterCache = new Map();
+  const weekdayFormatterCache = new Map();
+
+  function setBoundedCache(cache, key, value) {
+    if (cache.size >= MAX_INTL_CACHE_SIZE) {
+      const oldestKey = cache.keys().next().value;
+      cache.delete(oldestKey);
+    }
+    cache.set(key, value);
+    return value;
+  }
+
   function isValidTimeZone(timeZone) {
     if (!timeZone || typeof timeZone !== 'string') return false;
+    if (validTimeZoneCache.has(timeZone)) {
+      return validTimeZoneCache.get(timeZone);
+    }
     try {
       Intl.DateTimeFormat(undefined, { timeZone });
-      return true;
+      return setBoundedCache(validTimeZoneCache, timeZone, true);
     } catch {
-      return false;
+      return setBoundedCache(validTimeZoneCache, timeZone, false);
     }
   }
 
@@ -208,16 +225,25 @@
       };
     }
 
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23'
-    }).formatToParts(date);
+    let formatter = zonedPartsFormatterCache.get(timeZone);
+    if (!formatter) {
+      formatter = setBoundedCache(
+        zonedPartsFormatterCache,
+        timeZone,
+        new Intl.DateTimeFormat('en-US', {
+          timeZone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23'
+        })
+      );
+    }
+
+    const parts = formatter.formatToParts(date);
 
     const map = {};
     for (const part of parts) {
@@ -345,9 +371,18 @@
     const expDate = new Date(expires);
     if (Number.isNaN(expDate.getTime())) return '';
     const tz = isValidTimeZone(timeZone) ? timeZone : undefined;
-    const dayOpts = { weekday: 'short' };
-    if (tz) dayOpts.timeZone = tz;
-    const dayLabel = expDate.toLocaleDateString('en-US', dayOpts);
+    const cacheKey = tz || '__local__';
+    let dayFormatter = weekdayFormatterCache.get(cacheKey);
+    if (!dayFormatter) {
+      const dayOpts = { weekday: 'short' };
+      if (tz) dayOpts.timeZone = tz;
+      dayFormatter = setBoundedCache(
+        weekdayFormatterCache,
+        cacheKey,
+        new Intl.DateTimeFormat('en-US', dayOpts)
+      );
+    }
+    const dayLabel = dayFormatter.format(expDate);
     return `Until ${dayLabel} ${formatEventTime(expDate, tz)}`;
   }
 
@@ -490,6 +525,20 @@
     return shouldContinue() ? batch : null;
   }
 
+  /**
+   * Rewrite the Google Photos size suffix (e.g. =s3840 -> =s256 or =s1600)
+   * while leaving non-Google Photos URLs unchanged.
+   */
+  function resizeGooglePhotoUrl(url, size) {
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!/^https:\/\/([a-z0-9-]+\.)*googleusercontent\.com\//i.test(trimmed)) {
+      return trimmed;
+    }
+    const base = trimmed.replace(/=[^/?#]*$/, '');
+    return `${base}=s${size}`;
+  }
+
   return {
     WMO_ICON_KEYS,
     WEATHER_SVGS,
@@ -511,6 +560,7 @@
     formatAlertExpiry,
     latLonToWorldPixel,
     computeRadarTileGrid,
+    resizeGooglePhotoUrl,
     createPhotoDeck,
     selectNightGalleryBatch
   };

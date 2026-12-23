@@ -21,6 +21,7 @@ const {
   formatAlertExpiry,
   latLonToWorldPixel,
   computeRadarTileGrid,
+  resizeGooglePhotoUrl,
   createPhotoDeck,
   selectNightGalleryBatch
 } = require('../dashboard-utils');
@@ -340,4 +341,18 @@ test('latLonToWorldPixel and computeRadarTileGrid compute centered tiles with an
 
   assert.deepEqual(computeRadarTileGrid(NaN, -91, 540, 600), []);
   assert.deepEqual(computeRadarTileGrid(41, -91, 0, 600), []);
+});
+
+test('resizeGooglePhotoUrl rewrites googleusercontent size suffixes and preserves other URLs', () => {
+  assert.equal(
+    resizeGooglePhotoUrl('https://lh3.googleusercontent.com/pw/ABC123=s3840', 256),
+    'https://lh3.googleusercontent.com/pw/ABC123=s256'
+  );
+  assert.equal(
+    resizeGooglePhotoUrl('https://lh3.googleusercontent.com/pw/ABC123', 1600),
+    'https://lh3.googleusercontent.com/pw/ABC123=s1600'
+  );
+  assert.equal(resizeGooglePhotoUrl('placeholder-background.jpg', 256), 'placeholder-background.jpg');
+  assert.equal(resizeGooglePhotoUrl('', 256), '');
+  assert.equal(resizeGooglePhotoUrl(null, 256), '');
 });

@@ -15,6 +15,7 @@
     getUpcomingTodayEvents,
     formatAlertExpiry,
     computeRadarTileGrid,
+    resizeGooglePhotoUrl,
     createPhotoDeck,
     selectNightGalleryBatch
   } = window.DashboardUtils;
@@ -24,13 +25,12 @@
   const DATA_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
   const RADAR_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
   const RADAR_RESIZE_DEBOUNCE_MS = 150;
+  const FADE_CLEANUP_DELAY_MS = 1600;
+  const BLUR_BACKDROP_PHOTO_SIZE = 256;
+  const NIGHT_GALLERY_PHOTO_SIZE = 1600;
   const MAX_TODAY_EVENTS = 8;
   const MAX_WEATHER_ALERTS = 4;
   const NIGHT_GALLERY_LOOKAHEAD = 5;
-  const RAIN_DROP_COUNT = 32;
-  const LIGHTWEIGHT_RAIN_DROP_COUNT = 16;
-  const SNOW_FLAKE_COUNT = 28;
-  const LIGHTWEIGHT_SNOW_FLAKE_COUNT = 14;
   const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   function getAPI() {
@@ -46,10 +46,17 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.referrerPolicy = 'no-referrer';
-      img.onload = () => resolve({
-        url,
-        isLandscape: img.naturalWidth > img.naturalHeight
-      });
+      img.onload = () => {
+        const result = {
+          url,
+          isLandscape: img.naturalWidth > img.naturalHeight
+        };
+        if (typeof img.decode === 'function') {
+          img.decode().catch(() => {}).then(() => resolve(result));
+        } else {
+          resolve(result);
+        }
+      };
       img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
       img.src = url;
     });
@@ -69,39 +76,20 @@
     const container = document.getElementById('weather-effects');
     if (!container) return;
 
-    const lightweight = getConfig().weatherEffectsLightweight !== false;
+    const lightweight = getConfig().weatherEffectsLightweight === true;
     container.dataset.effect = normalized;
     container.classList.toggle('is-lightweight', lightweight);
 
     if (normalized === 'rain') {
-      const dropCount = lightweight ? LIGHTWEIGHT_RAIN_DROP_COUNT : RAIN_DROP_COUNT;
-      const drops = [];
-      for (let i = 0; i < dropCount; i++) {
-        const left = ((i * 31 + 7) % 104) - 2;
-        const height = 4.5 + ((i * 17) % 45) / 10;
-        const duration = (0.85 + ((i * 13) % 60) / 100).toFixed(2);
-        const delay = (-((i * 23) % 140) / 100).toFixed(2);
-        const opacity = (0.28 + ((i * 19) % 35) / 100).toFixed(2);
-        drops.push(
-          `<span class="rain-drop" style="left:${left}%;height:calc(var(--u) * ${height.toFixed(1)});opacity:${opacity};animation-duration:${duration}s;animation-delay:${delay}s;"></span>`
-        );
-      }
-      container.innerHTML = drops.join('');
+      container.innerHTML =
+        '<div class="rain-stage">' +
+        '<div class="rain-layer rain-layer-near"></div>' +
+        (lightweight ? '' : '<div class="rain-layer rain-layer-far"></div>') +
+        '</div>';
     } else if (normalized === 'snow') {
-      const flakeCount = lightweight ? LIGHTWEIGHT_SNOW_FLAKE_COUNT : SNOW_FLAKE_COUNT;
-      const flakes = [];
-      for (let i = 0; i < flakeCount; i++) {
-        const left = (i * 37 + 5) % 100;
-        const size = (0.9 + ((i * 11) % 12) / 10).toFixed(1);
-        const duration = (7.5 + ((i * 17) % 70) / 10).toFixed(2);
-        const delay = (-((i * 29) % 140) / 10).toFixed(2);
-        const drift = (i % 2 === 0 ? 1 : -1) * (2 + (i % 4));
-        const opacity = (0.45 + ((i * 13) % 45) / 100).toFixed(2);
-        flakes.push(
-          `<span class="snow-flake" style="left:${left}%;width:calc(var(--u) * ${size});height:calc(var(--u) * ${size});opacity:${opacity};--drift:${drift}vw;animation-duration:${duration}s;animation-delay:${delay}s;"></span>`
-        );
-      }
-      container.innerHTML = flakes.join('');
+      container.innerHTML =
+        '<div class="snow-layer snow-layer-near"></div>' +
+        (lightweight ? '' : '<div class="snow-layer snow-layer-far"></div>');
     } else if (normalized === 'fog') {
       container.innerHTML =
         '<div class="fog-veil"></div>' +
@@ -491,19 +479,36 @@
 
   let lastClockText = '';
   let lastDateText = '';
+  let lastClockTimeZone = null;
+  let cachedDateFormatter = null;
+  let cachedDateFormatterTz = undefined;
+
+  function formatFullDate(now, tz) {
+    const key = tz || '';
+    if (!cachedDateFormatter || cachedDateFormatterTz !== key) {
+      const dateOptions = {
+        weekday: 'long',
+        month: 'long',
+        year: 'numeric'
+      };
+      if (tz) dateOptions.timeZone = tz;
+      cachedDateFormatter = new Intl.DateTimeFormat('en-US', dateOptions);
+      cachedDateFormatterTz = key;
+    }
+    return cachedDateFormatter.format(now);
+  }
 
   function updateClock() {
     const now = new Date();
     const tz = activeTimeZone || undefined;
     const clockText = formatEventTime(now, tz);
-    const dateOptions = {
-      weekday: 'long',
-      month: 'long',
-      year: 'numeric'
-    };
-    if (tz) dateOptions.timeZone = tz;
-    const dateText = now.toLocaleDateString('en-US', dateOptions);
+    const tzChanged = (tz || '') !== lastClockTimeZone;
 
+    if (clockText === lastClockText && !tzChanged) {
+      return;
+    }
+
+    lastClockTimeZone = tz || '';
     if (clockText !== lastClockText) {
       document.getElementById('clock').textContent = clockText;
       lastClockText = clockText;
@@ -511,6 +516,8 @@
         renderTodayEvents(lastParsedEvents, getZonedDateParts(now, tz), tz, now.getTime());
       }
     }
+
+    const dateText = formatFullDate(now, tz);
     if (dateText !== lastDateText) {
       const hadPreviousDate = lastDateText !== '';
       document.getElementById('full-date').textContent = dateText;
@@ -535,6 +542,7 @@
 
   let activeSlideSlot = 'a';
   let slideshowTimer = null;
+  let slideCleanupTimer = null;
   let isStartingSlideshow = false;
   let isAdvancingSlideshow = false;
   let slideRequestId = 0;
@@ -572,14 +580,39 @@
       const nextEl = document.getElementById(`bg-slide-${nextSlot}`);
       const prevEl = document.getElementById(`bg-slide-${activeSlideSlot}`);
       const bgUrl = `url(${JSON.stringify(url)})`;
+      const blurUrl = isLandscape
+        ? `url(${JSON.stringify(resizeGooglePhotoUrl(url, BLUR_BACKDROP_PHOTO_SIZE))})`
+        : '';
+
+      if (slideCleanupTimer) {
+        clearTimeout(slideCleanupTimer);
+        slideCleanupTimer = null;
+      }
 
       nextEl.classList.toggle('is-landscape', isLandscape);
-      nextEl.querySelector('.bg-slide-blur').style.backgroundImage = isLandscape ? bgUrl : '';
+      nextEl.querySelector('.bg-slide-blur').style.backgroundImage = blurUrl;
       nextEl.querySelector('.bg-slide-main').style.backgroundImage = bgUrl;
       nextEl.classList.add('is-active');
       prevEl.classList.remove('is-active');
       activeSlideSlot = nextSlot;
       applyHeaderBackdrop(brightness);
+
+      const clearPrevSlide = () => {
+        if (!prevEl.classList.contains('is-active')) {
+          prevEl.querySelector('.bg-slide-blur').style.backgroundImage = '';
+          prevEl.querySelector('.bg-slide-main').style.backgroundImage = '';
+          prevEl.classList.remove('is-landscape');
+        }
+      };
+      if (getConfig().fadeTransitions) {
+        slideCleanupTimer = setTimeout(() => {
+          slideCleanupTimer = null;
+          clearPrevSlide();
+        }, FADE_CLEANUP_DELAY_MS);
+      } else {
+        clearPrevSlide();
+      }
+
       console.log(`Main slide (${isLandscape ? 'landscape' : 'portrait'})`);
     } catch (err) {
       console.warn(err.message);
@@ -638,6 +671,7 @@
 
   let activeGallerySlot = 'a';
   let nightGalleryTimer = null;
+  let galleryCleanupTimer = null;
   let lastNightModeState = null;
   let isStartingNightGallery = false;
   let isAdvancingNightGallery = false;
@@ -648,7 +682,9 @@
 
     try {
       await nightDeck.prepareNextTurn();
-      const displayPhotos = await selectNightGalleryBatch(nightDeck, preloadImage, {
+      const preloadGalleryImage = (url) =>
+        preloadImage(resizeGooglePhotoUrl(url, NIGHT_GALLERY_PHOTO_SIZE));
+      const displayPhotos = await selectNightGalleryBatch(nightDeck, preloadGalleryImage, {
         maxLookahead: NIGHT_GALLERY_LOOKAHEAD,
         shouldContinue: () => Boolean(lastNightModeState)
       });
@@ -660,6 +696,11 @@
       const nextEl = document.getElementById(`night-gallery-slide-${nextSlot}`);
       const prevEl = document.getElementById(`night-gallery-slide-${activeGallerySlot}`);
 
+      if (galleryCleanupTimer) {
+        clearTimeout(galleryCleanupTimer);
+        galleryCleanupTimer = null;
+      }
+
       nextEl.innerHTML = displayPhotos.map(p => `
         <div class="night-gallery-item">
           <img src="${escapeHtml(p.url)}" referrerpolicy="no-referrer" alt="">
@@ -667,6 +708,20 @@
       nextEl.classList.add('is-active');
       prevEl.classList.remove('is-active');
       activeGallerySlot = nextSlot;
+
+      const clearPrevGallery = () => {
+        if (!prevEl.classList.contains('is-active')) {
+          prevEl.innerHTML = '';
+        }
+      };
+      if (getConfig().fadeTransitions) {
+        galleryCleanupTimer = setTimeout(() => {
+          galleryCleanupTimer = null;
+          clearPrevGallery();
+        }, FADE_CLEANUP_DELAY_MS);
+      } else {
+        clearPrevGallery();
+      }
     } catch (err) {
       console.warn(err.message);
     } finally {

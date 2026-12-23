@@ -82,7 +82,7 @@ test('preload exposes defaults when env vars are missing or invalid', async () =
     forceNightMode: false,
     forceRadar: false,
     weatherEffects: true,
-    weatherEffectsLightweight: true,
+    weatherEffectsLightweight: false,
     forceWeatherEffect: ''
   });
 
@@ -112,7 +112,7 @@ test('preload parses valid config values and boolean flags', () => {
     FORCE_NIGHT_MODE: 'true',
     FORCE_RADAR: 'true',
     WEATHER_EFFECTS: 'false',
-    WEATHER_EFFECTS_LIGHTWEIGHT: 'false',
+    WEATHER_EFFECTS_LIGHTWEIGHT: 'true',
     FORCE_WEATHER_EFFECT: ' Fog '
   });
 
@@ -127,7 +127,7 @@ test('preload parses valid config values and boolean flags', () => {
     forceNightMode: true,
     forceRadar: true,
     weatherEffects: false,
-    weatherEffectsLightweight: false,
+    weatherEffectsLightweight: true,
     forceWeatherEffect: 'fog'
   });
 });
