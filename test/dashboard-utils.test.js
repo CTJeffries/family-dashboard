@@ -116,6 +116,7 @@ test('formatWindDirection and formatWindSummary format compass directions and mp
   assert.equal(formatWindSummary(8.6, null), '9 mph');
   assert.equal(formatWindSummary(0.2, 180), '0 mph');
   assert.equal(formatWindSummary(-5, 90), '');
+  assert.equal(formatWindSummary('   ', 90), '');
   assert.equal(formatWindSummary(undefined, 90), '');
 });
 
@@ -124,6 +125,10 @@ test('UV index helpers extract current UV, trigger advisory strictly above 8, an
   assert.equal(formatUvIndex(6.04), '6');
   assert.equal(formatUvIndex(8.34), '8.3');
   assert.equal(formatUvIndex(-1), '');
+  assert.equal(formatUvIndex(null), '');
+  assert.equal(formatUvIndex('  '), '');
+  assert.equal(getUvCategory(null), '');
+  assert.equal(getUvCategory('  '), '');
   assert.equal(getUvCategory(1), 'Low');
   assert.equal(getUvCategory(4), 'Moderate');
   assert.equal(getUvCategory(7), 'High');
@@ -145,6 +150,13 @@ test('UV index helpers extract current UV, trigger advisory strictly above 8, an
 
   assert.equal(extractCurrentUvIndex(weatherData), 9.2);
   assert.equal(extractCurrentUvIndex({ current: { uv_index: 5.5 } }), 5.5);
+  assert.equal(
+    extractCurrentUvIndex({
+      current: { time: '2026-07-15T13:00' },
+      hourly: { time: ['2026-07-15T13:00'], uv_index: [null] }
+    }),
+    null
+  );
   assert.equal(extractCurrentUvIndex({}), null);
 
   assert.equal(buildHighUvAdvisory(8, weatherData), null);
@@ -155,11 +167,23 @@ test('UV index helpers extract current UV, trigger advisory strictly above 8, an
   assert.equal(advisory.severity, 'Moderate');
   assert.equal(advisory.metaText, 'UV 9.2 · Until 15:00');
 
+  // Null hourly slots should not be coerced to 0 and falsely end the advisory early
+  const gappyHourly = {
+    current: { time: '2026-07-15T13:00' },
+    hourly: {
+      time: ['2026-07-15T13:00', '2026-07-15T14:00', '2026-07-15T15:00'],
+      uv_index: [9.2, null, 7.0]
+    }
+  };
+  assert.equal(buildHighUvAdvisory(9.2, gappyHourly).metaText, 'UV 9.2 · Until 15:00');
+
   const noHourlyAdvisory = buildHighUvAdvisory(11.3, null);
   assert.equal(noHourlyAdvisory.metaText, 'UV 11.3 · Extreme');
 
   const merged = mergeWeatherAlerts(
     [
+      null,
+      { event: '' },
       { event: 'Frost Advisory', severity: 'Minor' },
       { event: 'Severe Thunderstorm Warning', severity: 'Severe' }
     ],

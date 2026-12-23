@@ -74,6 +74,13 @@
 
   let activeWeatherEffect = 'none';
 
+  function wrapPiBands(innerHtml) {
+    return (
+      `<div class="weather-band weather-band-top">${innerHtml}</div>` +
+      `<div class="weather-band weather-band-bottom">${innerHtml}</div>`
+    );
+  }
+
   function renderWeatherEffects(effect) {
     const normalized = effect || 'none';
     if (normalized === activeWeatherEffect) return;
@@ -91,43 +98,17 @@
     container.classList.toggle('is-pi', piMode);
 
     if (normalized === 'rain') {
-      if (piMode) {
-        container.innerHTML =
-          '<div class="weather-band weather-band-top">' +
-            '<div class="rain-stage">' +
-              '<div class="rain-layer rain-layer-near"></div>' +
-              '<div class="rain-layer rain-layer-far"></div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="weather-band weather-band-bottom">' +
-            '<div class="rain-stage">' +
-              '<div class="rain-layer rain-layer-near"></div>' +
-              '<div class="rain-layer rain-layer-far"></div>' +
-            '</div>' +
-          '</div>';
-      } else {
-        container.innerHTML =
-          '<div class="rain-stage">' +
-          '<div class="rain-layer rain-layer-near"></div>' +
-          (lightweight ? '' : '<div class="rain-layer rain-layer-far"></div>') +
-          '</div>';
-      }
+      const rainHtml =
+        '<div class="rain-stage">' +
+        '<div class="rain-layer rain-layer-near"></div>' +
+        (lightweight ? '' : '<div class="rain-layer rain-layer-far"></div>') +
+        '</div>';
+      container.innerHTML = piMode ? wrapPiBands(rainHtml) : rainHtml;
     } else if (normalized === 'snow') {
-      if (piMode) {
-        container.innerHTML =
-          '<div class="weather-band weather-band-top">' +
-            '<div class="snow-layer snow-layer-near"></div>' +
-            '<div class="snow-layer snow-layer-far"></div>' +
-          '</div>' +
-          '<div class="weather-band weather-band-bottom">' +
-            '<div class="snow-layer snow-layer-near"></div>' +
-            '<div class="snow-layer snow-layer-far"></div>' +
-          '</div>';
-      } else {
-        container.innerHTML =
-          '<div class="snow-layer snow-layer-near"></div>' +
-          (lightweight ? '' : '<div class="snow-layer snow-layer-far"></div>');
-      }
+      const snowHtml =
+        '<div class="snow-layer snow-layer-near"></div>' +
+        (lightweight ? '' : '<div class="snow-layer snow-layer-far"></div>');
+      container.innerHTML = piMode ? wrapPiBands(snowHtml) : snowHtml;
     } else if (normalized === 'fog') {
       container.innerHTML =
         '<div class="fog-veil"></div>' +
@@ -206,7 +187,7 @@
       const todayLow = Math.round(daily.temperature_2m_min[0]);
       const windSummary = formatWindSummary(current.wind_speed_10m, current.wind_direction_10m);
       const uvLabel = formatUvIndex(currentUv);
-      const isHighUv = currentUv !== null && currentUv > 8;
+      const isHighUv = Boolean(currentUvAdvisory);
       const detailParts = [];
       if (windSummary) {
         detailParts.push(`<span class="today-detail">Wind ${escapeHtml(windSummary)}</span>`);

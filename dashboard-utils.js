@@ -197,19 +197,29 @@
     return cfg.weatherEffectsLightweight === true ? 'light' : 'normal';
   }
 
+  function parseFiniteNumber(value) {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'string' && value.trim() === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+  }
+
+  function parseNonNegativeNumber(value) {
+    const num = parseFiniteNumber(value);
+    return num !== null && num >= 0 ? num : null;
+  }
+
   function formatWindDirection(degrees) {
-    if (degrees === null || degrees === undefined || degrees === '') return '';
-    const num = Number(degrees);
-    if (!Number.isFinite(num)) return '';
+    const num = parseFiniteNumber(degrees);
+    if (num === null) return '';
     const normalized = ((num % 360) + 360) % 360;
     const idx = Math.round(normalized / 45) % 8;
     return COMPASS_DIRECTIONS[idx];
   }
 
   function formatWindSummary(speedMph, directionDeg) {
-    if (speedMph === null || speedMph === undefined || speedMph === '') return '';
-    const num = Number(speedMph);
-    if (!Number.isFinite(num) || num < 0) return '';
+    const num = parseNonNegativeNumber(speedMph);
+    if (num === null) return '';
     const speed = Math.round(num);
     if (speed === 0) return '0 mph';
     const dir = formatWindDirection(directionDeg);
@@ -217,16 +227,15 @@
   }
 
   function formatUvIndex(uvIndex) {
-    if (uvIndex === null || uvIndex === undefined || uvIndex === '') return '';
-    const num = Number(uvIndex);
-    if (!Number.isFinite(num) || num < 0) return '';
+    const num = parseNonNegativeNumber(uvIndex);
+    if (num === null) return '';
     const rounded = Math.round(num * 10) / 10;
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   }
 
   function getUvCategory(uvIndex) {
-    const num = Number(uvIndex);
-    if (!Number.isFinite(num) || num < 0) return '';
+    const num = parseNonNegativeNumber(uvIndex);
+    if (num === null) return '';
     if (num < 3) return 'Low';
     if (num < 6) return 'Moderate';
     if (num < 8) return 'High';
@@ -234,53 +243,48 @@
     return 'Extreme';
   }
 
+  function findCurrentHourlyIndex(weatherData) {
+    const hourly = weatherData && weatherData.hourly;
+    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.uv_index)) {
+      return -1;
+    }
+    const currentTime = weatherData.current && typeof weatherData.current.time === 'string'
+      ? weatherData.current.time
+      : '';
+    if (currentTime.length >= 13) {
+      const hourPrefix = currentTime.slice(0, 13);
+      return hourly.time.findIndex(t => typeof t === 'string' && t.startsWith(hourPrefix));
+    }
+    return hourly.uv_index.length > 0 ? 0 : -1;
+  }
+
   function extractCurrentUvIndex(weatherData) {
     if (!weatherData || typeof weatherData !== 'object') return null;
-    const current = weatherData.current;
-    if (current && current.uv_index != null && current.uv_index !== '') {
-      const direct = Number(current.uv_index);
-      if (Number.isFinite(direct) && direct >= 0) return direct;
-    }
+    const direct = parseNonNegativeNumber(weatherData.current && weatherData.current.uv_index);
+    if (direct !== null) return direct;
 
-    const hourly = weatherData.hourly;
-    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.uv_index)) {
-      return null;
-    }
-
-    const currentTime = current && typeof current.time === 'string' ? current.time : '';
-    const hourPrefix = currentTime.length >= 13 ? currentTime.slice(0, 13) : '';
-    let idx = -1;
-    if (hourPrefix) {
-      idx = hourly.time.findIndex(t => typeof t === 'string' && t.startsWith(hourPrefix));
-    }
-    if (idx < 0 && hourly.uv_index.length > 0 && !hourPrefix) {
-      idx = 0;
-    }
-    if (idx < 0 || idx >= hourly.uv_index.length) return null;
-
-    const val = Number(hourly.uv_index[idx]);
-    return Number.isFinite(val) && val >= 0 ? val : null;
+    const idx = findCurrentHourlyIndex(weatherData);
+    if (idx < 0 || idx >= weatherData.hourly.uv_index.length) return null;
+    return parseNonNegativeNumber(weatherData.hourly.uv_index[idx]);
   }
 
   function findHighUvEndTime(weatherData) {
-    const current = weatherData && weatherData.current;
-    const hourly = weatherData && weatherData.hourly;
-    if (!current || !hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.uv_index)) {
-      return '';
-    }
-    const currentTime = typeof current.time === 'string' ? current.time : '';
+    const currentTime = weatherData && weatherData.current && typeof weatherData.current.time === 'string'
+      ? weatherData.current.time
+      : '';
     if (currentTime.length < 13) return '';
-    const hourPrefix = currentTime.slice(0, 13);
-    const currentDate = currentTime.slice(0, 10);
-    const startIdx = hourly.time.findIndex(t => typeof t === 'string' && t.startsWith(hourPrefix));
+
+    const startIdx = findCurrentHourlyIndex(weatherData);
     if (startIdx < 0) return '';
 
-    const limit = Math.min(hourly.time.length, startIdx + 18);
+    const currentDate = currentTime.slice(0, 10);
+    const { time, uv_index: uvValues } = weatherData.hourly;
+    const limit = Math.min(time.length, uvValues.length, startIdx + 18);
     for (let i = startIdx + 1; i < limit; i++) {
-      const t = hourly.time[i];
+      const t = time[i];
       if (typeof t !== 'string' || !t.startsWith(currentDate)) break;
-      const val = Number(hourly.uv_index[i]);
-      if (Number.isFinite(val) && val <= HIGH_UV_ADVISORY_THRESHOLD) {
+      const val = parseNonNegativeNumber(uvValues[i]);
+      if (val !== null && val <= HIGH_UV_ADVISORY_THRESHOLD) {
         return t.length >= 16 ? t.slice(11, 16) : '';
       }
     }
@@ -288,9 +292,8 @@
   }
 
   function buildHighUvAdvisory(uvIndex, weatherData) {
-    if (uvIndex === null || uvIndex === undefined || uvIndex === '') return null;
-    const num = Number(uvIndex);
-    if (!Number.isFinite(num) || num <= HIGH_UV_ADVISORY_THRESHOLD) return null;
+    const num = parseNonNegativeNumber(uvIndex);
+    if (num === null || num <= HIGH_UV_ADVISORY_THRESHOLD) return null;
 
     const formatted = formatUvIndex(num);
     const category = getUvCategory(num);
@@ -311,22 +314,22 @@
   }
 
   function mergeWeatherAlerts(nwsAlerts, uvAdvisory) {
-    const combined = Array.isArray(nwsAlerts) ? nwsAlerts.slice() : [];
-    if (uvAdvisory && uvAdvisory.event) {
-      const targetKey = String(uvAdvisory.event).trim().toLowerCase();
-      const exists = combined.some(
-        a => a && String(a.event || '').trim().toLowerCase() === targetKey
-      );
+    const combined = Array.isArray(nwsAlerts)
+      ? nwsAlerts.filter(a => a && typeof a.event === 'string' && a.event.trim() !== '')
+      : [];
+    if (uvAdvisory && typeof uvAdvisory.event === 'string' && uvAdvisory.event.trim() !== '') {
+      const targetKey = uvAdvisory.event.trim().toLowerCase();
+      const exists = combined.some(a => a.event.trim().toLowerCase() === targetKey);
       if (!exists) {
         combined.push(uvAdvisory);
       }
     }
 
     return combined.sort((a, b) => {
-      const rankA = ALERT_SEVERITY_RANK[String((a && a.severity) || '').trim().toLowerCase()] ?? 0;
-      const rankB = ALERT_SEVERITY_RANK[String((b && b.severity) || '').trim().toLowerCase()] ?? 0;
+      const rankA = ALERT_SEVERITY_RANK[String(a.severity || '').trim().toLowerCase()] ?? 0;
+      const rankB = ALERT_SEVERITY_RANK[String(b.severity || '').trim().toLowerCase()] ?? 0;
       if (rankB !== rankA) return rankB - rankA;
-      return String((a && a.event) || '').localeCompare(String((b && b.event) || ''));
+      return a.event.localeCompare(b.event);
     });
   }
 
