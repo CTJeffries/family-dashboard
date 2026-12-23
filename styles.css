@@ -731,6 +731,27 @@ body.has-severe-radar .today-weather-section.is-bright-bg {
   opacity: 0.85;
 }
 
+.today-details {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 0.8);
+  font-size: calc(var(--u) * 2.5);
+  font-weight: 300;
+  line-height: 1.1;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.today-detail-sep {
+  opacity: 0.55;
+}
+
+.today-detail.is-uv-high {
+  color: #ffb74d;
+  font-weight: 500;
+}
+
 /* Forecast: one row of 5 day columns, in 1/6 of the screen height */
 .forecast-container-wrapper {
   grid-row: 3;

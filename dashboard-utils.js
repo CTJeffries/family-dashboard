@@ -133,6 +133,15 @@
 
   const VALID_WEATHER_EFFECTS = new Set(['rain', 'snow', 'fog']);
   const VALID_WEATHER_EFFECT_MODES = new Set(['normal', 'pi', 'light']);
+  const COMPASS_DIRECTIONS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const HIGH_UV_ADVISORY_THRESHOLD = 8;
+  const ALERT_SEVERITY_RANK = {
+    extreme: 4,
+    severe: 3,
+    moderate: 2,
+    minor: 1,
+    unknown: 0
+  };
 
   function getWeatherIconKey(wmoCode, isDay = true) {
     if (!isDay && (wmoCode === 0 || wmoCode === 1)) {
@@ -186,6 +195,139 @@
       return 'light';
     }
     return cfg.weatherEffectsLightweight === true ? 'light' : 'normal';
+  }
+
+  function formatWindDirection(degrees) {
+    if (degrees === null || degrees === undefined || degrees === '') return '';
+    const num = Number(degrees);
+    if (!Number.isFinite(num)) return '';
+    const normalized = ((num % 360) + 360) % 360;
+    const idx = Math.round(normalized / 45) % 8;
+    return COMPASS_DIRECTIONS[idx];
+  }
+
+  function formatWindSummary(speedMph, directionDeg) {
+    if (speedMph === null || speedMph === undefined || speedMph === '') return '';
+    const num = Number(speedMph);
+    if (!Number.isFinite(num) || num < 0) return '';
+    const speed = Math.round(num);
+    if (speed === 0) return '0 mph';
+    const dir = formatWindDirection(directionDeg);
+    return dir ? `${speed} mph ${dir}` : `${speed} mph`;
+  }
+
+  function formatUvIndex(uvIndex) {
+    if (uvIndex === null || uvIndex === undefined || uvIndex === '') return '';
+    const num = Number(uvIndex);
+    if (!Number.isFinite(num) || num < 0) return '';
+    const rounded = Math.round(num * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  }
+
+  function getUvCategory(uvIndex) {
+    const num = Number(uvIndex);
+    if (!Number.isFinite(num) || num < 0) return '';
+    if (num < 3) return 'Low';
+    if (num < 6) return 'Moderate';
+    if (num < 8) return 'High';
+    if (num < 11) return 'Very High';
+    return 'Extreme';
+  }
+
+  function extractCurrentUvIndex(weatherData) {
+    if (!weatherData || typeof weatherData !== 'object') return null;
+    const current = weatherData.current;
+    if (current && current.uv_index != null && current.uv_index !== '') {
+      const direct = Number(current.uv_index);
+      if (Number.isFinite(direct) && direct >= 0) return direct;
+    }
+
+    const hourly = weatherData.hourly;
+    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.uv_index)) {
+      return null;
+    }
+
+    const currentTime = current && typeof current.time === 'string' ? current.time : '';
+    const hourPrefix = currentTime.length >= 13 ? currentTime.slice(0, 13) : '';
+    let idx = -1;
+    if (hourPrefix) {
+      idx = hourly.time.findIndex(t => typeof t === 'string' && t.startsWith(hourPrefix));
+    }
+    if (idx < 0 && hourly.uv_index.length > 0 && !hourPrefix) {
+      idx = 0;
+    }
+    if (idx < 0 || idx >= hourly.uv_index.length) return null;
+
+    const val = Number(hourly.uv_index[idx]);
+    return Number.isFinite(val) && val >= 0 ? val : null;
+  }
+
+  function findHighUvEndTime(weatherData) {
+    const current = weatherData && weatherData.current;
+    const hourly = weatherData && weatherData.hourly;
+    if (!current || !hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.uv_index)) {
+      return '';
+    }
+    const currentTime = typeof current.time === 'string' ? current.time : '';
+    if (currentTime.length < 13) return '';
+    const hourPrefix = currentTime.slice(0, 13);
+    const currentDate = currentTime.slice(0, 10);
+    const startIdx = hourly.time.findIndex(t => typeof t === 'string' && t.startsWith(hourPrefix));
+    if (startIdx < 0) return '';
+
+    const limit = Math.min(hourly.time.length, startIdx + 18);
+    for (let i = startIdx + 1; i < limit; i++) {
+      const t = hourly.time[i];
+      if (typeof t !== 'string' || !t.startsWith(currentDate)) break;
+      const val = Number(hourly.uv_index[i]);
+      if (Number.isFinite(val) && val <= HIGH_UV_ADVISORY_THRESHOLD) {
+        return t.length >= 16 ? t.slice(11, 16) : '';
+      }
+    }
+    return '';
+  }
+
+  function buildHighUvAdvisory(uvIndex, weatherData) {
+    if (uvIndex === null || uvIndex === undefined || uvIndex === '') return null;
+    const num = Number(uvIndex);
+    if (!Number.isFinite(num) || num <= HIGH_UV_ADVISORY_THRESHOLD) return null;
+
+    const formatted = formatUvIndex(num);
+    const category = getUvCategory(num);
+    const endTime = findHighUvEndTime(weatherData);
+    const metaText = endTime
+      ? `UV ${formatted} · Until ${endTime}`
+      : `UV ${formatted} · ${category}`;
+
+    return {
+      id: 'local-high-uv-advisory',
+      event: 'High UV Advisory',
+      headline: `High UV Advisory (UV ${formatted} - ${category})`,
+      severity: 'Moderate',
+      urgency: 'Immediate',
+      expires: '',
+      metaText
+    };
+  }
+
+  function mergeWeatherAlerts(nwsAlerts, uvAdvisory) {
+    const combined = Array.isArray(nwsAlerts) ? nwsAlerts.slice() : [];
+    if (uvAdvisory && uvAdvisory.event) {
+      const targetKey = String(uvAdvisory.event).trim().toLowerCase();
+      const exists = combined.some(
+        a => a && String(a.event || '').trim().toLowerCase() === targetKey
+      );
+      if (!exists) {
+        combined.push(uvAdvisory);
+      }
+    }
+
+    return combined.sort((a, b) => {
+      const rankA = ALERT_SEVERITY_RANK[String((a && a.severity) || '').trim().toLowerCase()] ?? 0;
+      const rankB = ALERT_SEVERITY_RANK[String((b && b.severity) || '').trim().toLowerCase()] ?? 0;
+      if (rankB !== rankA) return rankB - rankA;
+      return String((a && a.event) || '').localeCompare(String((b && b.event) || ''));
+    });
   }
 
   function parseTimeToMinutes(timeStr) {
@@ -562,6 +704,13 @@
     getWeatherEffect,
     resolveWeatherEffect,
     resolveWeatherEffectMode,
+    formatWindDirection,
+    formatWindSummary,
+    formatUvIndex,
+    getUvCategory,
+    extractCurrentUvIndex,
+    buildHighUvAdvisory,
+    mergeWeatherAlerts,
     parseTimeToMinutes,
     isValidTimeZone,
     getZonedDateParts,

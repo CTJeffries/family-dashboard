@@ -10,6 +10,13 @@ const {
   getWeatherEffect,
   resolveWeatherEffect,
   resolveWeatherEffectMode,
+  formatWindDirection,
+  formatWindSummary,
+  formatUvIndex,
+  getUvCategory,
+  extractCurrentUvIndex,
+  buildHighUvAdvisory,
+  mergeWeatherAlerts,
   parseTimeToMinutes,
   isValidTimeZone,
   getZonedDateParts,
@@ -93,6 +100,79 @@ test('resolveWeatherEffectMode resolves normal, pi, light, and legacy lightweigh
   assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'pi', weatherEffectsLightweight: true }), 'pi');
   assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'invalid', weatherEffectsLightweight: true }), 'light');
   assert.equal(resolveWeatherEffectMode({ weatherEffectsMode: 'invalid' }), 'normal');
+});
+
+test('formatWindDirection and formatWindSummary format compass directions and mph speeds', () => {
+  assert.equal(formatWindDirection(0), 'N');
+  assert.equal(formatWindDirection(45), 'NE');
+  assert.equal(formatWindDirection(90), 'E');
+  assert.equal(formatWindDirection(180), 'S');
+  assert.equal(formatWindDirection(270), 'W');
+  assert.equal(formatWindDirection(350), 'N');
+  assert.equal(formatWindDirection(-45), 'NW');
+  assert.equal(formatWindDirection(null), '');
+
+  assert.equal(formatWindSummary(12.4, 315), '12 mph NW');
+  assert.equal(formatWindSummary(8.6, null), '9 mph');
+  assert.equal(formatWindSummary(0.2, 180), '0 mph');
+  assert.equal(formatWindSummary(-5, 90), '');
+  assert.equal(formatWindSummary(undefined, 90), '');
+});
+
+test('UV index helpers extract current UV, trigger advisory strictly above 8, and merge with NWS alerts', () => {
+  assert.equal(formatUvIndex(0), '0');
+  assert.equal(formatUvIndex(6.04), '6');
+  assert.equal(formatUvIndex(8.34), '8.3');
+  assert.equal(formatUvIndex(-1), '');
+  assert.equal(getUvCategory(1), 'Low');
+  assert.equal(getUvCategory(4), 'Moderate');
+  assert.equal(getUvCategory(7), 'High');
+  assert.equal(getUvCategory(9.2), 'Very High');
+  assert.equal(getUvCategory(11.5), 'Extreme');
+
+  const weatherData = {
+    current: { time: '2026-07-15T13:15' },
+    hourly: {
+      time: [
+        '2026-07-15T12:00',
+        '2026-07-15T13:00',
+        '2026-07-15T14:00',
+        '2026-07-15T15:00'
+      ],
+      uv_index: [8.4, 9.2, 8.6, 7.1]
+    }
+  };
+
+  assert.equal(extractCurrentUvIndex(weatherData), 9.2);
+  assert.equal(extractCurrentUvIndex({ current: { uv_index: 5.5 } }), 5.5);
+  assert.equal(extractCurrentUvIndex({}), null);
+
+  assert.equal(buildHighUvAdvisory(8, weatherData), null);
+  assert.equal(buildHighUvAdvisory(7.9, weatherData), null);
+
+  const advisory = buildHighUvAdvisory(9.2, weatherData);
+  assert.equal(advisory.event, 'High UV Advisory');
+  assert.equal(advisory.severity, 'Moderate');
+  assert.equal(advisory.metaText, 'UV 9.2 · Until 15:00');
+
+  const noHourlyAdvisory = buildHighUvAdvisory(11.3, null);
+  assert.equal(noHourlyAdvisory.metaText, 'UV 11.3 · Extreme');
+
+  const merged = mergeWeatherAlerts(
+    [
+      { event: 'Frost Advisory', severity: 'Minor' },
+      { event: 'Severe Thunderstorm Warning', severity: 'Severe' }
+    ],
+    advisory
+  );
+  assert.deepEqual(
+    merged.map(a => a.event),
+    ['Severe Thunderstorm Warning', 'High UV Advisory', 'Frost Advisory']
+  );
+
+  // Avoid duplicate High UV Advisory if already present
+  const deduped = mergeWeatherAlerts([{ event: 'high uv advisory', severity: 'Moderate' }], advisory);
+  assert.equal(deduped.length, 1);
 });
 
 test('parseTimeToMinutes parses valid 24h times and rejects invalid input', () => {

@@ -6,6 +6,11 @@
     getWeatherIcon,
     resolveWeatherEffect,
     resolveWeatherEffectMode,
+    formatWindSummary,
+    formatUvIndex,
+    extractCurrentUvIndex,
+    buildHighUvAdvisory,
+    mergeWeatherAlerts,
     isValidTimeZone,
     getZonedDateParts,
     getZonedDayBoundsMs,
@@ -142,7 +147,8 @@
   let activeTimeZone = null;
   let lastCalendarData = null;
   let lastParsedEvents = null;
-  let lastWeatherAlerts = null;
+  let lastNwsAlerts = [];
+  let currentUvAdvisory = null;
 
   async function loadWeather() {
     const weatherPlaceholder = document.getElementById('weather-placeholder');
@@ -161,7 +167,7 @@
         throw new Error('Missing LATITUDE or LONGITUDE in .env');
       }
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_min,temperature_2m_max&temperature_unit=fahrenheit&forecast_days=6&timezone=auto`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m&hourly=uv_index&daily=weather_code,temperature_2m_min,temperature_2m_max&temperature_unit=fahrenheit&wind_speed_unit=mph&forecast_days=6&timezone=auto`;
       const response = await fetch(url, { signal: controller.signal });
 
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -180,6 +186,9 @@
       }
 
       const { current, daily } = data;
+      const currentUv = extractCurrentUvIndex(data);
+      currentUvAdvisory = buildHighUvAdvisory(currentUv, data);
+
       if (isValidTimeZone(data.timezone) && data.timezone !== activeTimeZone) {
         activeTimeZone = data.timezone;
         updateClock();
@@ -188,15 +197,28 @@
           renderCalendar(lastCalendarData);
         }
         loadCalendar();
-        if (lastWeatherAlerts) {
-          renderWeatherAlerts(lastWeatherAlerts);
-        }
       }
+      renderCombinedWeatherAlerts();
       renderWeatherEffects(resolveWeatherEffect(current.weather_code, getConfig()));
       const icon = getWeatherIcon(current.weather_code, current.is_day !== 0);
       const tempF = Math.round(current.temperature_2m);
       const todayHigh = Math.round(daily.temperature_2m_max[0]);
       const todayLow = Math.round(daily.temperature_2m_min[0]);
+      const windSummary = formatWindSummary(current.wind_speed_10m, current.wind_direction_10m);
+      const uvLabel = formatUvIndex(currentUv);
+      const isHighUv = currentUv !== null && currentUv > 8;
+      const detailParts = [];
+      if (windSummary) {
+        detailParts.push(`<span class="today-detail">Wind ${escapeHtml(windSummary)}</span>`);
+      }
+      if (uvLabel) {
+        detailParts.push(
+          `<span class="today-detail${isHighUv ? ' is-uv-high' : ''}">UV ${escapeHtml(uvLabel)}</span>`
+        );
+      }
+      const detailsHtml = detailParts.length > 0
+        ? `<div class="today-details">${detailParts.join('<span class="today-detail-sep" aria-hidden="true">·</span>')}</div>`
+        : '';
 
       weatherPlaceholder.innerHTML = `
         <div class="today-weather">
@@ -205,6 +227,7 @@
             <div class="today-icon">${icon}</div>
           </div>
           <div class="today-range">H ${todayHigh}° / L ${todayLow}°</div>
+          ${detailsHtml}
         </div>`;
 
       const forecastDays = daily.time.slice(1, 6).map((dateStr, offset) => {
@@ -242,7 +265,6 @@
   }
 
   function renderWeatherAlerts(alerts) {
-    lastWeatherAlerts = alerts;
     const container = document.getElementById('weather-alerts-section');
     if (!container) return;
 
@@ -257,7 +279,7 @@
 
     const itemsHtml = visibleAlerts.map(alert => {
       const severityClass = `severity-${escapeHtml(String(alert.severity || 'unknown').toLowerCase())}`;
-      const metaText = formatAlertExpiry(alert.expires, tz);
+      const metaText = alert.metaText || formatAlertExpiry(alert.expires, tz);
       return `
         <div class="weather-alert-item ${severityClass}" title="${escapeHtml(alert.headline || alert.event)}">
           <div class="weather-alert-event">${escapeHtml(alert.event)}</div>
@@ -270,6 +292,10 @@
       : '';
 
     container.innerHTML = `${itemsHtml}${moreHtml}`;
+  }
+
+  function renderCombinedWeatherAlerts() {
+    renderWeatherAlerts(mergeWeatherAlerts(lastNwsAlerts, currentUvAdvisory));
   }
 
   const RADAR_TILE_SIZE = 256;
@@ -331,7 +357,8 @@
       if (!api || !api.getWeatherAlerts) return;
       const result = await api.getWeatherAlerts();
       if (result && result.ok) {
-        renderWeatherAlerts(result.alerts);
+        lastNwsAlerts = Array.isArray(result.alerts) ? result.alerts : [];
+        renderCombinedWeatherAlerts();
         updateRadarBackground(Boolean(result.hasSevereAlert));
       }
     } catch (error) {
