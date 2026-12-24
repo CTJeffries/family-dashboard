@@ -49,6 +49,21 @@ A 4K portrait family dashboard built with Electron, designed for a vertical Rasp
    npm start
    ```
 
+## Project Structure
+
+```text
+├── src/
+│   ├── main/            # Electron main process (main.js, env.js)
+│   │   └── services/    # Calendar, holidays, photos, and weather alerts
+│   ├── preload/         # Context-isolated preload bridge (preload.js)
+│   ├── renderer/        # UI markup, styles, and renderer logic
+│   └── shared/          # Pure helpers shared by main and renderer
+├── assets/              # Static images (placeholder-background.jpg)
+├── scripts/             # Development tooling (dev.js watcher)
+├── calendars/           # Local .ics files (gitignored)
+└── test/                # Unit tests (node --test)
+```
+
 ## Scripts
 
 - `npm start` — Launch in a 540×960 portrait debug window with DevTools.

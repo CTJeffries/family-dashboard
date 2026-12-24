@@ -4,7 +4,7 @@ const {
   normalizeWeatherAlerts,
   hasSevereWeatherAlert,
   fetchWeatherAlerts
-} = require('../weather-alerts');
+} = require('../src/main/services/weather-alerts');
 
 test('normalizeWeatherAlerts deduplicates by event and sorts by severity', () => {
   const payload = {

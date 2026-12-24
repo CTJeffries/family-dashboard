@@ -1,14 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { shouldWatch } = require('../dev');
+const { shouldWatch } = require('../scripts/dev');
 
-test('shouldWatch matches app source files and .env while ignoring tests, build artifacts, and dev.js', () => {
-  assert.equal(shouldWatch('renderer.js'), true);
-  assert.equal(shouldWatch('styles.css'), true);
-  assert.equal(shouldWatch('index.html'), true);
+test('shouldWatch matches app source files and .env while ignoring tests, build artifacts, and scripts', () => {
+  assert.equal(shouldWatch('src/renderer/renderer.js'), true);
+  assert.equal(shouldWatch('src/renderer/styles.css'), true);
+  assert.equal(shouldWatch('src/renderer/index.html'), true);
   assert.equal(shouldWatch('.env'), true);
-  assert.equal(shouldWatch('sub/helper.js'), true);
+  assert.equal(shouldWatch('src/shared/dashboard-utils.js'), true);
 
+  assert.equal(shouldWatch('scripts/dev.js'), false);
+  assert.equal(shouldWatch('scripts\\dev.js'), false);
   assert.equal(shouldWatch('dev.js'), false);
   assert.equal(shouldWatch('test/calendar.test.js'), false);
   assert.equal(shouldWatch('test\\calendar.test.js'), false);

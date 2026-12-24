@@ -2,12 +2,12 @@
   "name": "family-dashboard",
   "version": "1.0.0",
   "description": "4K Portrait Family Dashboard for Raspberry Pi",
-  "main": "main.js",
+  "main": "src/main/main.js",
   "scripts": {
     "build": "electron-builder --dir",
-    "dev": "node dev.js",
-    "start": "electron main.js",
-    "start:kiosk": "electron main.js --kiosk",
+    "dev": "node scripts/dev.js",
+    "start": "electron .",
+    "start:kiosk": "electron . --kiosk",
     "start:windowed": "DEBUG=electron:* electron .",
     "test": "node --test"
   },

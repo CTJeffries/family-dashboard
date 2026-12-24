@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseEnvContent, loadEnvFile } = require('../env');
+const { parseEnvContent, loadEnvFile } = require('../src/main/env');
 
 test('parseEnvContent handles comments, blank lines, CRLF, quotes, and = inside values', () => {
   const raw = [

@@ -14,4 +14,4 @@ directories:
 files:
   - "**/*"
   - "!test/**"
-  - "!dev.js"
+  - "!scripts/**"

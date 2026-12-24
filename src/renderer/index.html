@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Family Dashboard</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com https://tile.openstreetmap.org https://mesonet.agron.iastate.edu; connect-src https://api.open-meteo.com;">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="../shared/dashboard-utils.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <div class="bg-slideshow" aria-hidden="true">
+    <div id="bg-slide-a" class="bg-slide is-active">
+      <div class="bg-slide-blur"></div>
+      <div class="bg-slide-main" style="background-image: url('../../assets/placeholder-background.jpg');"></div>
+    </div>
+    <div id="bg-slide-b" class="bg-slide">
+      <div class="bg-slide-blur"></div>
+      <div class="bg-slide-main"></div>
+    </div>
+  </div>
+  <div id="radar-background" class="radar-background" aria-hidden="true">
+    <div id="radar-map" class="radar-map"></div>
+    <div class="radar-legend" aria-hidden="true">
+      <span class="radar-legend-label">Light</span>
+      <span class="radar-legend-bar"></span>
+      <span class="radar-legend-label">Severe</span>
+    </div>
+  </div>
+  <div id="weather-effects" class="weather-effects" aria-hidden="true"></div>
+
+  <div class="app-container">
+    <!-- Header section (top 16%: clock + today's weather) -->
+    <div class="header-section">
+      <div id="clock-section" class="clock-section">
+        <div id="clock" class="clock"></div>
+        <div id="full-date" class="date-line"></div>
+      </div>
+      <div id="today-weather-section" class="today-weather-section">
+        <div id="weather-placeholder"></div>
+      </div>
+    </div>
+
+    <!-- Middle section (33.33%: today's events on left, weather alerts & photo metadata on right) -->
+    <div class="middle-section">
+      <div id="today-events-section" class="today-events-section"></div>
+      <div class="middle-right-section">
+        <div id="weather-alerts-section" class="weather-alerts-section"></div>
+        <div id="photo-metadata" class="photo-metadata"></div>
+      </div>
+    </div>
+
+    <!-- Forecast section (1/6 of screen, directly above calendar) -->
+    <div id="forecast-container-wrapper" class="forecast-container-wrapper"></div>
+
+    <!-- Calendar section (bottom 34%) -->
+    <div id="calendar-section" class="calendar-section"></div>
+
+    <!-- Night mode art gallery (replaces calendar during night mode) -->
+    <div id="night-gallery-section" class="night-gallery-section">
+      <div id="night-gallery-slide-a" class="night-gallery-slide"></div>
+      <div id="night-gallery-slide-b" class="night-gallery-slide"></div>
+    </div>
+  </div>
+</body>
+</html>

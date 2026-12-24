@@ -11,7 +11,7 @@ const {
   getCalendarSources,
   extractEventsFromICS,
   loadCalendarEvents
-} = require('../calendar');
+} = require('../src/main/services/calendar');
 
 test('getTwoWeekRange spans Monday 00:00 through next Sunday 23:59:59.999', () => {
   // Wednesday, Dec 16, 2026

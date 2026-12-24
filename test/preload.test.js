@@ -4,7 +4,7 @@ const Module = require('node:module');
 const path = require('node:path');
 
 function loadPreloadWithEnv(envOverrides) {
-  const preloadPath = path.resolve(__dirname, '../preload.js');
+  const preloadPath = path.resolve(__dirname, '../src/preload/preload.js');
   const savedEnv = {};
   const keys = [
     'LATITUDE', 'LONGITUDE', 'PHOTO_INTERVAL', 'PHOTO_INTERVAL_SECONDS',

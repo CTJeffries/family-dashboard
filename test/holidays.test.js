@@ -5,8 +5,8 @@ const {
   getEasterSunday,
   getUSHolidaysForYear,
   buildUSHolidaysICS
-} = require('../holidays');
-const { getTwoWeekRange, extractEventsFromICS } = require('../calendar');
+} = require('../src/main/services/holidays');
+const { getTwoWeekRange, extractEventsFromICS } = require('../src/main/services/calendar');
 
 test('getEasterSunday computes known Western Easter dates', () => {
   assert.deepEqual(getEasterSunday(2024), { year: 2024, month: 3, day: 31 });

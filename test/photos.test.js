@@ -13,7 +13,7 @@ const {
   toThumbnailPhotoUrl,
   computeCoverCropBox,
   analyzeHeaderBrightness
-} = require('../photos');
+} = require('../src/main/services/photos');
 
 test('normalizePhotoUrls deduplicates, strips size suffixes, and appends =s3840', () => {
   const input = [

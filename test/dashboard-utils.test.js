@@ -34,7 +34,7 @@ const {
   formatPhotoMetadata,
   createPhotoDeck,
   selectNightGalleryBatch
-} = require('../dashboard-utils');
+} = require('../src/shared/dashboard-utils');
 
 test('escapeHtml escapes HTML special characters safely', () => {
   assert.equal(
