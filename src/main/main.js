@@ -105,7 +105,11 @@ function createWindow() {
     console.error('Renderer process exited unexpectedly:', details);
   });
 
-  if (!isKiosk) {
+  if (isKiosk) {
+    win.webContents.on('did-finish-load', () => {
+      win.webContents.insertCSS('*, *::before, *::after { cursor: none !important; }').catch(() => {});
+    });
+  } else {
     win.webContents.openDevTools({ mode: 'detach' });
   }
 
@@ -155,7 +159,7 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
   try {
     await loadURLWithTimeout(scraperWindow, albumUrl, SCRAPER_LOAD_TIMEOUT_MS);
 
-    const collected = await scraperWindow.webContents.executeJavaScript(`
+    const collected = await scraperWindow.webContents.executeJavaScript(String.raw`
       (async () => {
         const pwGlobalRegex = new RegExp(${JSON.stringify(GOOGLE_PHOTOS_PW_PATTERN)}, 'g');
         const pwSingleRegex = new RegExp(${JSON.stringify(GOOGLE_PHOTOS_PW_PATTERN)});
