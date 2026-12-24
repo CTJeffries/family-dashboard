@@ -10,6 +10,7 @@ const { fetchWeatherAlerts } = require('./weather-alerts');
 const {
   GOOGLE_PHOTOS_PW_PATTERN,
   fetchGooglePhotosAlbum,
+  fetchPhotoDetails,
   normalizePhotoUrls,
   toThumbnailPhotoUrl,
   analyzeHeaderBrightness
@@ -155,6 +156,8 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
         const pwGlobalRegex = new RegExp(${JSON.stringify(GOOGLE_PHOTOS_PW_PATTERN)}, 'g');
         const pwSingleRegex = new RegExp(${JSON.stringify(GOOGLE_PHOTOS_PW_PATTERN)});
         const seen = new Set();
+        const extraMeta = {};
+        const extraMediaKeys = {};
 
         const collect = () => {
           const htmlMatches = document.documentElement.innerHTML.match(pwGlobalRegex) || [];
@@ -162,6 +165,27 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
           for (const img of document.images) {
             const m = (img.src || '').match(pwSingleRegex);
             if (m) seen.add(m[0]);
+          }
+          for (const el of document.querySelectorAll('a[aria-label], a[href*="/photo/"]')) {
+            const style = el.getAttribute('style') || '';
+            const bgMatch = style.match(pwSingleRegex);
+            const childImg = !bgMatch ? el.querySelector('img') : null;
+            const childBg = !bgMatch && !childImg ? el.querySelector('[style*="googleusercontent.com/pw/"]') : null;
+            const urlMatch = bgMatch
+              || (childImg && (childImg.src || '').match(pwSingleRegex))
+              || (childBg && (childBg.getAttribute('style') || '').match(pwSingleRegex));
+            if (!urlMatch) continue;
+
+            const label = el.getAttribute('aria-label') || '';
+            const dateMatch = label.match(/([A-Z][a-z]{2,8}\s+\d{1,2},\s+\d{4})/);
+            if (dateMatch && !extraMeta[urlMatch[0]]) {
+              extraMeta[urlMatch[0]] = { date: dateMatch[1] };
+            }
+            const href = el.getAttribute('href') || '';
+            const keyMatch = href.match(/\/photo\/([A-Za-z0-9_-]+)/);
+            if (keyMatch && !extraMediaKeys[urlMatch[0]]) {
+              extraMediaKeys[urlMatch[0]] = keyMatch[1];
+            }
           }
         };
 
@@ -194,11 +218,31 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
             atBottomRounds = 0;
           }
         }
-        return Array.from(seen);
+        return { urls: Array.from(seen), extraMeta, extraMediaKeys };
       })();
     `);
 
-    return normalizePhotoUrls([...initialPhotos, ...collected]);
+    const normalizedExtraMeta = {};
+    for (const [rawUrl, meta] of Object.entries((collected && collected.extraMeta) || {})) {
+      const [normalizedUrl] = normalizePhotoUrls([rawUrl]);
+      if (normalizedUrl && meta && meta.date) {
+        normalizedExtraMeta[normalizedUrl] = { date: meta.date };
+      }
+    }
+
+    const normalizedExtraKeys = {};
+    for (const [rawUrl, mediaKey] of Object.entries((collected && collected.extraMediaKeys) || {})) {
+      const [normalizedUrl] = normalizePhotoUrls([rawUrl]);
+      if (normalizedUrl && typeof mediaKey === 'string' && mediaKey) {
+        normalizedExtraKeys[normalizedUrl] = mediaKey;
+      }
+    }
+
+    return {
+      photos: normalizePhotoUrls([...initialPhotos, ...((collected && collected.urls) || [])]),
+      extraMetadata: normalizedExtraMeta,
+      extraMediaKeys: normalizedExtraKeys
+    };
   } finally {
     if (!scraperWindow.isDestroyed()) {
       scraperWindow.destroy();
@@ -208,8 +252,36 @@ async function scrapeAllAlbumPhotos(albumUrl, initialPhotos) {
 
 const PHOTO_BRIGHTNESS_TIMEOUT_MS = 8000;
 const PHOTO_BRIGHTNESS_CACHE_LIMIT = 500;
+const PHOTO_DETAILS_CACHE_LIMIT = 2000;
 const ALLOWED_PHOTO_HOST_REGEX = /^([a-z0-9-]+\.)*googleusercontent\.com$/i;
 const photoBrightnessCache = new Map();
+const photoRpcLookup = new Map();
+const photoDetailsCache = new Map();
+
+function setBoundedMapEntry(map, key, value, limit) {
+  if (map.size >= limit && !map.has(key)) {
+    map.delete(map.keys().next().value);
+  }
+  map.set(key, value);
+}
+
+async function getPhotoDetails(imageUrl) {
+  if (typeof imageUrl !== 'string' || !imageUrl.trim()) {
+    return null;
+  }
+  const [normalizedUrl] = normalizePhotoUrls([imageUrl]);
+  const key = normalizedUrl || imageUrl;
+  if (photoDetailsCache.has(key)) {
+    return photoDetailsCache.get(key);
+  }
+  const lookup = photoRpcLookup.get(key);
+  if (!lookup || !lookup.mediaKey || !lookup.rpcContext) {
+    return null;
+  }
+  const details = await fetchPhotoDetails(lookup.mediaKey, lookup.rpcContext);
+  setBoundedMapEntry(photoDetailsCache, key, details, PHOTO_DETAILS_CACHE_LIMIT);
+  return details;
+}
 
 async function getPhotoHeaderBrightness(imageUrl, viewportAspect) {
   const defaultResult = { clockBright: false, weatherBright: false };
@@ -267,11 +339,7 @@ async function getPhotoHeaderBrightness(imageUrl, viewportAspect) {
       viewportAspect: aspect
     });
 
-    if (photoBrightnessCache.size >= PHOTO_BRIGHTNESS_CACHE_LIMIT) {
-      const oldestKey = photoBrightnessCache.keys().next().value;
-      photoBrightnessCache.delete(oldestKey);
-    }
-    photoBrightnessCache.set(cacheKey, result);
+    setBoundedMapEntry(photoBrightnessCache, cacheKey, result, PHOTO_BRIGHTNESS_CACHE_LIMIT);
     return result;
   } catch (err) {
     console.warn('Could not analyze photo header brightness:', err.message);
@@ -281,13 +349,31 @@ async function getPhotoHeaderBrightness(imageUrl, viewportAspect) {
 
 async function loadFullPhotosAlbum(albumUrl) {
   const result = await fetchGooglePhotosAlbum(albumUrl);
+  let mediaKeys = result.mediaKeys || {};
   if (result.configured && result.hasMore && result.finalUrl) {
     try {
-      result.photos = await scrapeAllAlbumPhotos(result.finalUrl, result.photos);
+      const scraped = await scrapeAllAlbumPhotos(result.finalUrl, result.photos);
+      result.photos = scraped.photos;
+      result.metadata = {
+        ...scraped.extraMetadata,
+        ...(result.metadata || {})
+      };
+      mediaKeys = {
+        ...scraped.extraMediaKeys,
+        ...mediaKeys
+      };
     } catch (err) {
       console.warn('Could not paginate full Google Photos album, using initial batch:', err.message);
     }
   }
+  if (result.rpcContext && result.rpcContext.bl) {
+    for (const [url, mediaKey] of Object.entries(mediaKeys)) {
+      setBoundedMapEntry(photoRpcLookup, url, { mediaKey, rpcContext: result.rpcContext }, PHOTO_DETAILS_CACHE_LIMIT);
+    }
+  }
+  // Keep internal RPC credentials/keys strictly in the main process
+  delete result.mediaKeys;
+  delete result.rpcContext;
   return result;
 }
 
@@ -310,6 +396,9 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('photos:get-header-brightness', (_event, imageUrl, viewportAspect) => {
     return getPhotoHeaderBrightness(imageUrl, viewportAspect);
+  });
+  ipcMain.handle('photos:get-details', (_event, imageUrl) => {
+    return getPhotoDetails(imageUrl);
   });
 
   createWindow();

@@ -138,29 +138,195 @@ function extractPhotoUrlsFromHtml(html) {
 }
 
 /**
- * Check whether the shared album's initial ds:1 payload contains a pagination token.
+ * Parse the Google Photos shared album's initial `ds:1` AF_initDataCallback payload.
  */
-function hasMorePagesInHtml(html) {
-  if (typeof html !== 'string') return false;
+function parseDs1Data(html) {
+  if (typeof html !== 'string' || !html) return null;
 
   const match = html.match(/AF_initDataCallback\(\{key:\s*'ds:1'[\s\S]*?data:([\s\S]*?),\s*sideChannel:/);
-  if (!match) return false;
+  if (!match) return null;
   try {
     const data = JSON.parse(match[1]);
-    return Boolean(Array.isArray(data) && data[2]);
+    return Array.isArray(data) ? data : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
+ * Check whether the shared album's initial ds:1 payload contains a pagination token.
+ */
+function hasMorePagesInHtml(html) {
+  const data = parseDs1Data(html);
+  return Boolean(data && data[2]);
+}
+
+/**
+ * Extract the `batchexecute` RPC context (`bl`, `fsid`, `shareKey`) from a resolved
+ * Google Photos shared album page so individual photo metadata can be queried lazily.
+ */
+function extractRpcContextFromHtml(html, finalUrl) {
+  let shareKey = '';
+  try {
+    shareKey = finalUrl ? (new URL(finalUrl).searchParams.get('key') || '') : '';
+  } catch {
+    shareKey = '';
+  }
+  if (typeof html !== 'string' || !html) {
+    return { shareKey, bl: '', fsid: '' };
+  }
+  const blMatch = html.match(/"cfb2h":"([^"]+)"/);
+  const fsidMatch = html.match(/"FdrFJe":"([^"]+)"/);
+  return {
+    shareKey,
+    bl: blMatch ? blMatch[1] : '',
+    fsid: fsidMatch ? fsidMatch[1] : ''
+  };
+}
+
+/**
+ * Parse a Google Photos `batchexecute` response for `fDcn4b` and extract location,
+ * capture timestamp, and timezone offset.
+ */
+function parsePhotoDetailsRpcResponse(responseText) {
+  if (typeof responseText !== 'string' || !responseText) return null;
+  const lines = responseText.split('\n');
+  const jsonLine = lines.find(line => line.startsWith('[['));
+  if (!jsonLine) return null;
+
+  try {
+    const outer = JSON.parse(jsonLine);
+    const innerStr = outer && outer[0] && outer[0][2];
+    if (typeof innerStr !== 'string') return null;
+    const inner = JSON.parse(innerStr);
+    const info = inner && inner[0];
+    if (!Array.isArray(info)) return null;
+
+    const details = {};
+    if (typeof info[3] === 'number' && Number.isFinite(info[3]) && info[3] > 0) {
+      details.timestamp = info[3];
+    }
+    if (typeof info[4] === 'number' && Number.isFinite(info[4])) {
+      details.tzOffsetMs = info[4];
+    }
+
+    const locationGroups = info[13] && Array.isArray(info[13][2]) ? info[13][2] : [];
+    for (const group of locationGroups) {
+      const candidates = Array.isArray(group) && Array.isArray(group[1]) ? group[1] : [];
+      for (const candidate of candidates) {
+        if (Array.isArray(candidate) && typeof candidate[0] === 'string' && candidate[0].trim()) {
+          details.location = candidate[0].trim();
+          break;
+        }
+      }
+      if (details.location) break;
+    }
+
+    return Object.keys(details).length > 0 ? details : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetch per-photo details (including shared place name when "Share photo location"
+ * is enabled) via Google Photos' `fDcn4b` RPC.
+ */
+async function fetchPhotoDetails(mediaKey, rpcContext, fetchFn = fetch) {
+  const ctx = rpcContext || {};
+  if (!mediaKey || !ctx.bl) return null;
+
+  const rpcPayload = JSON.stringify([[[
+    'fDcn4b',
+    JSON.stringify([mediaKey, 1, ctx.shareKey || null]),
+    null,
+    'generic'
+  ]]]);
+  const params = new URLSearchParams({
+    rpcids: 'fDcn4b',
+    bl: ctx.bl,
+    hl: 'en',
+    rt: 'c'
+  });
+  if (ctx.fsid) params.set('f.sid', ctx.fsid);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetchFn(`https://photos.google.com/_/PhotosUi/data/batchexecute?${params}`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      },
+      body: `f.req=${encodeURIComponent(rpcPayload)}`
+    });
+    if (!response.ok) return null;
+    const text = await response.text();
+    return parsePhotoDetailsRpcResponse(text);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Extract per-photo metadata (capture timestamp, timezone offset, and media key)
+ * from a Google Photos shared album's initial `ds:1` payload, keyed by normalized photo URL.
+ */
+function extractPhotoMetadataFromHtml(html) {
+  const data = parseDs1Data(html);
+  const items = data && Array.isArray(data[1]) ? data[1] : [];
+  const metadata = {};
+  const mediaKeys = {};
+
+  for (const item of items) {
+    if (!Array.isArray(item) || !Array.isArray(item[1]) || typeof item[1][0] !== 'string') {
+      continue;
+    }
+    const rawUrl = item[1][0].trim();
+    if (!/^https:\/\/lh3\.googleusercontent\.com\//i.test(rawUrl)) continue;
+    const base = rawUrl.replace(/=[^/?#]*$/, '');
+    if (!base) continue;
+
+    const normalizedUrl = `${base}${PHOTO_SIZE_SUFFIX}`;
+    const entry = {};
+
+    if (typeof item[2] === 'number' && Number.isFinite(item[2]) && item[2] > 0) {
+      entry.timestamp = item[2];
+    }
+    if (typeof item[4] === 'number' && Number.isFinite(item[4])) {
+      entry.tzOffsetMs = item[4];
+    }
+    if (Object.keys(entry).length > 0) {
+      metadata[normalizedUrl] = entry;
+    }
+    if (typeof item[0] === 'string' && item[0].trim()) {
+      mediaKeys[normalizedUrl] = item[0].trim();
+    }
+  }
+
+  return { metadata, mediaKeys };
+}
+
+/**
  * Fetch a public Google Photos shared album link (e.g. https://photos.app.goo.gl/...)
- * and return normalized image URLs without requiring login or API credentials.
+ * and return normalized image URLs and metadata without requiring login or API credentials.
  */
 async function fetchGooglePhotosAlbum(albumUrl) {
   const trimmed = (albumUrl || '').trim();
   if (!trimmed) {
-    return { configured: false, photos: [], hasMore: false, finalUrl: null };
+    return {
+      configured: false,
+      photos: [],
+      metadata: {},
+      mediaKeys: {},
+      rpcContext: null,
+      hasMore: false,
+      finalUrl: null
+    };
   }
 
   if (!/^https?:\/\//i.test(trimmed)) {
@@ -185,9 +351,19 @@ async function fetchGooglePhotosAlbum(albumUrl) {
 
     const html = await response.text();
     const photos = extractPhotoUrlsFromHtml(html);
+    const { metadata, mediaKeys } = extractPhotoMetadataFromHtml(html);
+    const rpcContext = extractRpcContextFromHtml(html, response.url);
     const hasMore = hasMorePagesInHtml(html);
 
-    return { configured: true, photos, hasMore, finalUrl: response.url };
+    return {
+      configured: true,
+      photos,
+      metadata,
+      mediaKeys,
+      rpcContext,
+      hasMore,
+      finalUrl: response.url
+    };
   } finally {
     clearTimeout(timeoutId);
   }
@@ -198,7 +374,12 @@ module.exports = {
   BRIGHT_HEADER_THRESHOLD,
   normalizePhotoUrls,
   extractPhotoUrlsFromHtml,
+  parseDs1Data,
   hasMorePagesInHtml,
+  extractRpcContextFromHtml,
+  parsePhotoDetailsRpcResponse,
+  fetchPhotoDetails,
+  extractPhotoMetadataFromHtml,
   fetchGooglePhotosAlbum,
   toThumbnailPhotoUrl,
   computeCoverCropBox,

@@ -22,6 +22,7 @@
     formatAlertExpiry,
     computeRadarTileGrid,
     resizeGooglePhotoUrl,
+    formatPhotoMetadata,
     createPhotoDeck,
     selectNightGalleryBatch
   } = window.DashboardUtils;
@@ -588,6 +589,12 @@
   let isAdvancingSlideshow = false;
   let slideRequestId = 0;
 
+  function applyPhotoMetadata(meta) {
+    const el = document.getElementById('photo-metadata');
+    if (!el) return;
+    el.textContent = formatPhotoMetadata(meta);
+  }
+
   function applyHeaderBackdrop(brightness) {
     const clockSection = document.getElementById('clock-section');
     const weatherSection = document.getElementById('today-weather-section');
@@ -597,6 +604,14 @@
     if (weatherSection) {
       weatherSection.classList.toggle('is-bright-bg', Boolean(brightness && brightness.weatherBright));
     }
+  }
+
+  function fetchPhotoDetails(url) {
+    const api = getAPI();
+    if (!api || !api.getPhotoDetails) {
+      return Promise.resolve(null);
+    }
+    return api.getPhotoDetails(url).catch(() => null);
   }
 
   function fetchHeaderBrightness(url) {
@@ -611,9 +626,10 @@
   async function showSlide(url) {
     const requestId = ++slideRequestId;
     try {
-      const [{ isLandscape }, brightness] = await Promise.all([
+      const [{ isLandscape }, brightness, fetchedDetails] = await Promise.all([
         preloadImage(url),
-        fetchHeaderBrightness(url)
+        fetchHeaderBrightness(url),
+        fetchPhotoDetails(url)
       ]);
       if (requestId !== slideRequestId) return;
 
@@ -637,6 +653,8 @@
       prevEl.classList.remove('is-active');
       activeSlideSlot = nextSlot;
       applyHeaderBackdrop(brightness);
+      const baseMeta = mainDeck.getMetadata(url);
+      applyPhotoMetadata(fetchedDetails ? { ...(baseMeta || {}), ...fetchedDetails } : baseMeta);
 
       const clearPrevSlide = () => {
         if (!prevEl.classList.contains('is-active')) {

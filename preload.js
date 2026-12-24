@@ -58,5 +58,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getPhotosAlbum: () => ipcRenderer.invoke('photos:get-album'),
   getNightGallery: () => ipcRenderer.invoke('photos:get-night-gallery'),
   getPhotoHeaderBrightness: (imageUrl, viewportAspect) =>
-    ipcRenderer.invoke('photos:get-header-brightness', imageUrl, viewportAspect)
+    ipcRenderer.invoke('photos:get-header-brightness', imageUrl, viewportAspect),
+  getPhotoDetails: (imageUrl) => ipcRenderer.invoke('photos:get-details', imageUrl)
 });

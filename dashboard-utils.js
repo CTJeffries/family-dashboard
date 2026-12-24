@@ -581,11 +581,45 @@
   }
 
   /**
+   * Format a photo capture timestamp (epoch ms) shifted by its recorded timezone offset
+   * (in ms) into a human-readable date string, e.g. "May 10, 2014".
+   */
+  function formatPhotoDate(timestampMs, tzOffsetMs = 0) {
+    const ts = parseFiniteNumber(timestampMs);
+    if (ts === null || ts <= 0) return '';
+    const offset = parseFiniteNumber(tzOffsetMs) ?? 0;
+    const date = new Date(ts + offset);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC'
+    });
+  }
+
+  /**
+   * Format photo metadata as "Location · Date", returning only whichever fields exist,
+   * or an empty string if no metadata is available.
+   */
+  function formatPhotoMetadata(meta) {
+    if (!meta || typeof meta !== 'object') return '';
+    const location = typeof meta.location === 'string' ? meta.location.trim() : '';
+    const explicitDate = typeof meta.date === 'string' ? meta.date.trim() : '';
+    const date = explicitDate || formatPhotoDate(meta.timestamp, meta.tzOffsetMs);
+    const parts = [];
+    if (location) parts.push(location);
+    if (date) parts.push(date);
+    return parts.join(' · ');
+  }
+
+  /**
    * Manages a shuffled deck of album photo URLs with automatic refresh
    * at the end of each full cycle.
    */
   function createPhotoDeck({ label, fetchAlbum, onEmpty, shuffleFn = shuffleArray }) {
     let photos = [];
+    let metadata = {};
     let index = 0;
     let cycleCompleted = false;
     let isRefreshing = false;
@@ -602,6 +636,7 @@
           return false;
         }
         photos = shuffleFn(result.photos);
+        metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
         index = 0;
         cycleCompleted = false;
         console.log(`Loaded ${label}: ${photos.length} photos`);
@@ -633,10 +668,16 @@
       return current;
     }
 
+    function getMetadata(url) {
+      if (!url || !Object.prototype.hasOwnProperty.call(metadata, url)) return null;
+      return metadata[url] || null;
+    }
+
     return {
       get photos() { return photos; },
       get index() { return index; },
       get length() { return photos.length; },
+      getMetadata,
       refresh,
       prepareNextTurn,
       pullIndex
@@ -727,6 +768,8 @@
     latLonToWorldPixel,
     computeRadarTileGrid,
     resizeGooglePhotoUrl,
+    formatPhotoDate,
+    formatPhotoMetadata,
     createPhotoDeck,
     selectNightGalleryBatch
   };

@@ -30,6 +30,8 @@ const {
   latLonToWorldPixel,
   computeRadarTileGrid,
   resizeGooglePhotoUrl,
+  formatPhotoDate,
+  formatPhotoMetadata,
   createPhotoDeck,
   selectNightGalleryBatch
 } = require('../dashboard-utils');
@@ -473,4 +475,37 @@ test('resizeGooglePhotoUrl rewrites googleusercontent size suffixes and preserve
   assert.equal(resizeGooglePhotoUrl('placeholder-background.jpg', 256), 'placeholder-background.jpg');
   assert.equal(resizeGooglePhotoUrl('', 256), '');
   assert.equal(resizeGooglePhotoUrl(null, 256), '');
+});
+
+test('formatPhotoDate and formatPhotoMetadata format location and local capture date cleanly', () => {
+  // 2014-05-11T01:30:00Z with UTC-5 (-18000000ms) is May 10, 2014 local time
+  const ts = Date.parse('2014-05-11T01:30:00.000Z');
+  assert.equal(formatPhotoDate(ts, -18000000), 'May 10, 2014');
+  assert.equal(formatPhotoDate(ts, 0), 'May 11, 2014');
+  assert.equal(formatPhotoDate(null, 0), '');
+  assert.equal(formatPhotoDate(0, 0), '');
+
+  assert.equal(formatPhotoMetadata({ location: 'Yosemite', timestamp: ts, tzOffsetMs: -18000000 }), 'Yosemite · May 10, 2014');
+  assert.equal(formatPhotoMetadata({ timestamp: ts, tzOffsetMs: -18000000 }), 'May 10, 2014');
+  assert.equal(formatPhotoMetadata({ location: '  Chicago, IL  ' }), 'Chicago, IL');
+  assert.equal(formatPhotoMetadata({ location: 'Paris', date: 'Jul 14, 2022' }), 'Paris · Jul 14, 2022');
+  assert.equal(formatPhotoMetadata({}), '');
+  assert.equal(formatPhotoMetadata(null), '');
+});
+
+test('createPhotoDeck stores and returns per-photo metadata', async () => {
+  const deck = createPhotoDeck({
+    label: 'Meta Album',
+    fetchAlbum: async () => ({
+      configured: true,
+      photos: ['u1', 'u2'],
+      metadata: { u1: { timestamp: 1399762496000, tzOffsetMs: -18000000 } }
+    }),
+    shuffleFn: items => items.slice()
+  });
+
+  await deck.refresh();
+  assert.deepEqual(deck.getMetadata('u1'), { timestamp: 1399762496000, tzOffsetMs: -18000000 });
+  assert.equal(deck.getMetadata('u2'), null);
+  assert.equal(deck.getMetadata('placeholder-background.jpg'), null);
 });
