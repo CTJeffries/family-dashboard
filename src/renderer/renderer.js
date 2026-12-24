@@ -7,6 +7,7 @@
     resolveWeatherEffect,
     resolveWeatherEffectMode,
     formatWindSummary,
+    formatFeelsLike,
     formatUvIndex,
     extractCurrentUvIndex,
     buildHighUvAdvisory,
@@ -149,7 +150,7 @@
         throw new Error('Missing LATITUDE or LONGITUDE in .env');
       }
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m&hourly=uv_index&daily=weather_code,temperature_2m_min,temperature_2m_max&temperature_unit=fahrenheit&wind_speed_unit=mph&forecast_days=6&timezone=auto`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_direction_10m&hourly=uv_index&daily=weather_code,temperature_2m_min,temperature_2m_max&temperature_unit=fahrenheit&wind_speed_unit=mph&forecast_days=6&timezone=auto`;
       const response = await fetch(url, { signal: controller.signal });
 
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -187,29 +188,38 @@
       const todayHigh = Math.round(daily.temperature_2m_max[0]);
       const todayLow = Math.round(daily.temperature_2m_min[0]);
       const windSummary = formatWindSummary(current.wind_speed_10m, current.wind_direction_10m);
+      const feelsLikeLabel = formatFeelsLike(current.apparent_temperature);
       const uvLabel = formatUvIndex(currentUv);
       const isHighUv = Boolean(currentUvAdvisory);
       const detailParts = [];
       if (windSummary) {
-        detailParts.push(`<span class="today-detail">Wind ${escapeHtml(windSummary)}</span>`);
+        detailParts.push(`<span class="today-detail">${escapeHtml(windSummary)}</span>`);
       }
       if (uvLabel) {
         detailParts.push(
           `<span class="today-detail${isHighUv ? ' is-uv-high' : ''}">UV ${escapeHtml(uvLabel)}</span>`
         );
       }
+      const feelsLikeHtml = feelsLikeLabel
+        ? `<span class="today-feels">${escapeHtml(feelsLikeLabel)}</span>`
+        : '';
       const detailsHtml = detailParts.length > 0
-        ? `<div class="today-details">${detailParts.join('<span class="today-detail-sep" aria-hidden="true">·</span>')}</div>`
+        ? `<div class="today-stat-row today-details">${detailParts.join('')}</div>`
         : '';
 
       weatherPlaceholder.innerHTML = `
         <div class="today-weather">
           <div class="today-main">
-            <div class="today-temp">${tempF}°</div>
             <div class="today-icon">${icon}</div>
+            <div class="today-temp">${tempF}°</div>
           </div>
-          <div class="today-range">H ${todayHigh}° / L ${todayLow}°</div>
-          ${detailsHtml}
+          <div class="today-stats">
+            <div class="today-stat-row today-stat-row-primary">
+              <span class="today-range">H ${todayHigh}° / L ${todayLow}°</span>
+              ${feelsLikeHtml}
+            </div>
+            ${detailsHtml}
+          </div>
         </div>`;
 
       const forecastDays = daily.time.slice(1, 6).map((dateStr, offset) => {

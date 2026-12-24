@@ -226,6 +226,12 @@
     return dir ? `${speed} mph ${dir}` : `${speed} mph`;
   }
 
+  function formatFeelsLike(apparentTemp) {
+    const num = parseFiniteNumber(apparentTemp);
+    if (num === null) return '';
+    return `Feels ${Math.round(num)}°`;
+  }
+
   function formatUvIndex(uvIndex) {
     const num = parseNonNegativeNumber(uvIndex);
     if (num === null) return '';
@@ -750,6 +756,7 @@
     resolveWeatherEffectMode,
     formatWindDirection,
     formatWindSummary,
+    formatFeelsLike,
     formatUvIndex,
     getUvCategory,
     extractCurrentUvIndex,

@@ -12,6 +12,7 @@ const {
   resolveWeatherEffectMode,
   formatWindDirection,
   formatWindSummary,
+  formatFeelsLike,
   formatUvIndex,
   getUvCategory,
   extractCurrentUvIndex,
@@ -120,6 +121,19 @@ test('formatWindDirection and formatWindSummary format compass directions and mp
   assert.equal(formatWindSummary(-5, 90), '');
   assert.equal(formatWindSummary('   ', 90), '');
   assert.equal(formatWindSummary(undefined, 90), '');
+});
+
+test('formatFeelsLike formats apparent temperature rounded to nearest degree and ignores invalid values', () => {
+  assert.equal(formatFeelsLike(68.4), 'Feels 68°');
+  assert.equal(formatFeelsLike(95.6), 'Feels 96°');
+  assert.equal(formatFeelsLike(-4.7), 'Feels -5°');
+  assert.equal(formatFeelsLike(-0.2), 'Feels 0°');
+  assert.equal(formatFeelsLike('72.2'), 'Feels 72°');
+  assert.equal(formatFeelsLike(null), '');
+  assert.equal(formatFeelsLike(undefined), '');
+  assert.equal(formatFeelsLike('   '), '');
+  assert.equal(formatFeelsLike(NaN), '');
+  assert.equal(formatFeelsLike(Infinity), '');
 });
 
 test('UV index helpers extract current UV, trigger advisory strictly above 8, and merge with NWS alerts', () => {
